@@ -1,8 +1,8 @@
 <script>
 	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
-	import { toApiUrl, isCapacitor } from '$lib/config/api.js';
-	import { getSignupUrl } from '$lib/utils/app-urls.js';
+	import { toApiUrl, isCapacitor, isNative } from '$lib/config/api.js';
+	import { getSignupUrl, getAppUrls } from '$lib/utils/app-urls.js';
 	import * as cue from '$lib/sounds/events.js';
 
 	// Ports of the bottom-right nudge cards:
@@ -14,11 +14,27 @@
 	//      once-a-day "Create an account to see where you rank" card.
 	// One card at a time; offline > update > top-50.
 
-	let card = $state(null); // 'offline' | 'upd' | 'top50' | null
+	let card = $state(null); // 'offline' | 'upd' | 'top50' | 'email-update' | null
 	let top50Rank = $state(0);
 	let mobileVersion = $state('');
 	let mobileApkUrl = $state('');
 	let dismissedOffline = $state(false);
+
+	// --- Terms changed / Personal email update intent card ---
+	let emailUpdateConfig = $state({
+		enabled: true,
+		title: 'Terms Updated',
+		message: 'Our terms just changed and you need to update your materio id email',
+		inputPlaceholder: 'Enter your personal email',
+		confirmButtonText: 'Confirm',
+		laterButtonText: 'Later',
+		remindLaterDays: 3
+	});
+	let newPersonalEmail = $state('');
+	let emailUpdateStep = $state('email'); // 'email' | 'otp' | 'success'
+	let emailUpdateOtp = $state('');
+	let emailUpdateError = $state('');
+	let emailUpdateSubmitting = $state(false);
 
 	const TOP50_KEY = 'materio_top50_nudge_shown_on';
 
@@ -32,7 +48,7 @@
 
 	function isLoggedIn() {
 		try {
-			return Boolean(localStorage.getItem('materio_user') || localStorage.getItem('materio_auth_token'));
+			return Boolean(localStorage.getItem('token') || localStorage.getItem('materio_auth_token') || localStorage.getItem('materio_token') || localStorage.getItem('materio_user'));
 		} catch {
 			return false;
 		}
@@ -190,11 +206,246 @@
 		card = null;
 	}
 
+	function isEmailLockedLocally() {
+		try {
+			const raw = localStorage.getItem('materio_user') || localStorage.getItem('user');
+			if (!raw) return false;
+			const u = JSON.parse(raw);
+			return u?.emailLocked === true;
+		} catch {
+			return false;
+		}
+	}
+
+	function getAuthToken() {
+		try {
+			return localStorage.getItem('token') || localStorage.getItem('materio_auth_token') || localStorage.getItem('materio_token') || '';
+		} catch {
+			return '';
+		}
+	}
+
+	function localOrApiUrl(path) {
+		return isNative ? toApiUrl(path) : path;
+	}
+
+	async function fetchEmailUpdateStatus() {
+		const token = getAuthToken();
+		if (!token) return null;
+		try {
+			let res = await fetch(localOrApiUrl('/api/v2/profile/update-email'), {
+				headers: { Authorization: `Bearer ${token}` }
+			});
+			if (res.status === 404 || res.status === 405) {
+				const appUrls = getAppUrls(window.location.origin);
+				res = await fetch(`${appUrls.auth}/api/v2/profile/update-email`, {
+					headers: { Authorization: `Bearer ${token}` }
+				});
+			}
+			if (!res.ok) return null;
+			const status = await res.json();
+			for (const key of ['user', 'materio_user']) {
+				const raw = localStorage.getItem(key);
+				if (raw) {
+					const parsed = JSON.parse(raw);
+					if (status.email) parsed.email = status.email;
+					if (typeof status.emailLocked === 'boolean') parsed.emailLocked = status.emailLocked;
+					localStorage.setItem(key, JSON.stringify(parsed));
+				}
+			}
+			return status;
+		} catch {
+			return null;
+		}
+	}
+
+	async function openEmailUpdateCard(overrides = {}) {
+		if (!browser) return;
+		if (isEmailLockedLocally()) return;
+		const status = await fetchEmailUpdateStatus();
+		if (status?.emailLocked) return;
+		if (overrides && typeof overrides === 'object') {
+			emailUpdateConfig = {
+				...emailUpdateConfig,
+				...(overrides.title ? { title: overrides.title } : {}),
+				...(overrides.message ? { message: overrides.message } : {}),
+				...(overrides.inputPlaceholder ? { inputPlaceholder: overrides.inputPlaceholder } : {}),
+				...(overrides.confirmButtonText ? { confirmButtonText: overrides.confirmButtonText } : {}),
+				...(overrides.laterButtonText ? { laterButtonText: overrides.laterButtonText } : {})
+			};
+		}
+		emailUpdateError = '';
+		emailUpdateStep = 'email';
+		emailUpdateOtp = '';
+		newPersonalEmail = '';
+		card = 'email-update';
+	}
+
+	async function postEmailUpdateApi(payload) {
+		const token = getAuthToken();
+		if (!token) throw new Error('Please sign in first to update your email.');
+		let res = await fetch(localOrApiUrl('/api/v2/profile/update-email'), {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				Authorization: `Bearer ${token}`
+			},
+			body: JSON.stringify(payload)
+		});
+		if (res.status === 404 || res.status === 405) {
+			const appUrls = getAppUrls(window.location.origin);
+			res = await fetch(`${appUrls.auth}/api/v2/profile/update-email`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					Authorization: `Bearer ${token}`
+				},
+				body: JSON.stringify(payload)
+			});
+		}
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok) {
+			const errText =
+				typeof data?.error === 'string'
+					? data.error
+					: data?.error?.message || data?.message || 'Could not update email. Please try again.';
+			throw new Error(errText);
+		}
+		return data;
+	}
+
+	async function handleConfirmEmailUpdate(e) {
+		if (e) e.preventDefault();
+		emailUpdateError = '';
+		const trimmed = newPersonalEmail.trim().toLowerCase();
+		if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+			emailUpdateError = 'Please enter a valid personal email address.';
+			return;
+		}
+
+		emailUpdateSubmitting = true;
+		try {
+			if (emailUpdateStep === 'email') {
+				await postEmailUpdateApi({ action: 'send-otp', email: trimmed });
+				emailUpdateOtp = '';
+				emailUpdateStep = 'otp';
+				return;
+			}
+
+			const otp = emailUpdateOtp.trim();
+			if (!/^\d{6}$/.test(otp)) {
+				emailUpdateError = 'Please enter the 6-digit verification code.';
+				return;
+			}
+
+			const data = await postEmailUpdateApi({ action: 'confirm', email: trimmed, otp });
+			try {
+				for (const key of ['user', 'materio_user']) {
+					const raw = localStorage.getItem(key);
+					if (raw) {
+						const parsed = JSON.parse(raw);
+						parsed.email = data.email || trimmed;
+						parsed.emailLocked = true;
+						localStorage.setItem(key, JSON.stringify(parsed));
+					}
+				}
+			} catch {}
+			newPersonalEmail = data.email || trimmed;
+			emailUpdateStep = 'success';
+			window.dispatchEvent(new CustomEvent('materio:email-updated', { detail: { email: data.email || trimmed } }));
+		} catch (err) {
+			emailUpdateError = err?.message || 'Network error. Please try again.';
+		} finally {
+			emailUpdateSubmitting = false;
+		}
+	}
+
+	function dismissEmailUpdate() {
+		try {
+			const days = Math.max(1, Number(emailUpdateConfig.remindLaterDays) || 3);
+			localStorage.setItem('materio_email_update_remind_after', String(Date.now() + days * 86400000));
+		} catch {}
+		card = null;
+	}
+
+	function isEmailUpdateSnoozed() {
+		try {
+			const until = Number(localStorage.getItem('materio_email_update_remind_after') || 0);
+			return until > Date.now();
+		} catch {
+			return false;
+		}
+	}
+
+	async function syncEmailUpdateConfigAndCheck() {
+		if (!browser) return;
+		try {
+			const res = await fetch(localOrApiUrl('/api/v2/forms/popups'), { headers: { Accept: 'application/json' } });
+			if (res.ok) {
+				const data = await res.json();
+				const nudge = data?.activity?.emailUpdateNudge;
+				if (nudge && typeof nudge === 'object') {
+					emailUpdateConfig = { ...emailUpdateConfig, ...nudge };
+				}
+			}
+		} catch {}
+		try {
+			const params = new URLSearchParams(window.location.search);
+			const intentParam = params.get('intent');
+			const hashIntent = window.location.hash.includes('intent=update-email');
+			if (intentParam === 'update-email' || hashIntent) {
+				openEmailUpdateCard();
+				return;
+			}
+		} catch {}
+		if (
+			emailUpdateConfig.enabled &&
+			!card &&
+			isLoggedIn() &&
+			!isEmailLockedLocally() &&
+			!isEmailUpdateSnoozed()
+		) {
+			const status = await fetchEmailUpdateStatus();
+			console.log('[nudge] email-update status:', status);
+			if (status?.needsPersonalEmail) {
+				openEmailUpdateCard();
+			}
+		} else {
+			console.log('[nudge] email-update skipped:', {
+				enabled: emailUpdateConfig.enabled,
+				card,
+				loggedIn: isLoggedIn(),
+				lockedLocally: isEmailLockedLocally(),
+				snoozed: isEmailUpdateSnoozed()
+			});
+		}
+	}
+
 	onMount(() => {
 		if (!browser) return;
 		syncOfflineCard();
 		window.addEventListener('offline', syncOfflineCard);
 		window.addEventListener('online', syncOfflineCard);
+
+		const onIntent = (ev) => {
+			const detail = ev?.detail || {};
+			if (detail.intent === 'update-email') {
+				openEmailUpdateCard(detail);
+			}
+		};
+		const onMessage = (ev) => {
+			if (!ev?.data || typeof ev.data !== 'object') return;
+			if (ev.data.type === 'materio:intent' && ev.data.intent === 'update-email') {
+				openEmailUpdateCard(ev.data.payload || {});
+			}
+		};
+		window.addEventListener('materio:intent', onIntent);
+		window.addEventListener('message', onMessage);
+		window.__materioTriggerIntent = (intent, payload) => {
+			if (intent === 'update-email') openEmailUpdateCard(payload || {});
+		};
+
+		syncEmailUpdateConfigAndCheck();
 		// Update nudge first (mobile), then top-50 only if nothing claimed the slot.
 		maybeShowUpdate().then((shown) => {
 			if (!shown) {
@@ -204,6 +455,9 @@
 		return () => {
 			window.removeEventListener('offline', syncOfflineCard);
 			window.removeEventListener('online', syncOfflineCard);
+			window.removeEventListener('materio:intent', onIntent);
+			window.removeEventListener('message', onMessage);
+			delete window.__materioTriggerIntent;
 		};
 	});
 </script>
@@ -267,6 +521,67 @@
 				</button>
 			</div>
 		</div>
+	</aside>
+{:else if card === 'email-update'}
+	<aside id="emailUpdateNudgeCard" class="leaderboard-nudge-card" role="dialog" aria-live="polite" aria-label={emailUpdateConfig.title}>
+		<img src="/assets/img/greet.webp" alt="" class="leaderboard-nudge-image" />
+		<form class="leaderboard-nudge-content" onsubmit={handleConfirmEmailUpdate}>
+			<h4 class="leaderboard-nudge-title">
+				{emailUpdateStep === 'success' ? 'Email Updated & Locked' : (emailUpdateConfig.title || 'Terms Updated')}
+			</h4>
+			{#if emailUpdateStep === 'email'}
+				<p class="leaderboard-nudge-text">{emailUpdateConfig.message}</p>
+				<input
+					type="email"
+					bind:value={newPersonalEmail}
+					placeholder={emailUpdateConfig.inputPlaceholder || 'Enter your personal email'}
+					required
+					class="nudge-email-input"
+					aria-label="Personal email address"
+				/>
+			{:else if emailUpdateStep === 'otp'}
+				<p class="leaderboard-nudge-text">Enter the 6-digit code sent to <strong>{newPersonalEmail}</strong>.</p>
+				<input
+					type="text"
+					inputmode="numeric"
+					maxlength="6"
+					bind:value={emailUpdateOtp}
+					placeholder="000000"
+					required
+					class="nudge-email-input"
+					aria-label="Verification code"
+				/>
+			{:else}
+				<p class="leaderboard-nudge-text">Your Materio ID email has been updated to <strong>{newPersonalEmail}</strong> and locked.</p>
+			{/if}
+			{#if emailUpdateError}
+				<p class="nudge-error-text">{emailUpdateError}</p>
+			{/if}
+			<div class="leaderboard-nudge-actions">
+				{#if emailUpdateStep === 'success'}
+					<button type="button" class="leaderboard-nudge-btn leaderboard-nudge-btn-primary" onclick={() => { card = null; }}>
+						Done
+					</button>
+				{:else}
+					<button type="submit" disabled={emailUpdateSubmitting} class="leaderboard-nudge-btn leaderboard-nudge-btn-primary">
+						{#if emailUpdateSubmitting}
+							{emailUpdateStep === 'email' ? 'Sending...' : 'Verifying...'}
+						{:else}
+							{emailUpdateStep === 'email' ? (emailUpdateConfig.confirmButtonText || 'Confirm') : 'Verify & Lock'}
+						{/if}
+					</button>
+					{#if emailUpdateStep === 'otp'}
+						<button type="button" disabled={emailUpdateSubmitting} class="leaderboard-nudge-btn" onclick={() => { emailUpdateStep = 'email'; emailUpdateError = ''; }}>
+							Back
+						</button>
+					{:else}
+						<button type="button" disabled={emailUpdateSubmitting} class="leaderboard-nudge-btn" onclick={dismissEmailUpdate}>
+							{emailUpdateConfig.laterButtonText || 'Later'}
+						</button>
+					{/if}
+				{/if}
+			</div>
+		</form>
 	</aside>
 {/if}
 
@@ -435,6 +750,39 @@
 	:global(body.dark-mode) .nudge-hint,
 	:global(body.coffee-dark-mode) .nudge-hint {
 		color: #999999;
+	}
+
+	.nudge-email-input {
+		width: 100%;
+		margin-top: 6px;
+		padding: 6px 10px;
+		border-radius: 10px;
+		border: 1px solid var(--color-border-light, rgba(0, 0, 0, 0.18));
+		background: rgba(255, 255, 255, 0.7);
+		color: var(--color-text-primary, #1a1a1a);
+		font-family: 'OpenRunde', 'Open Runde', -apple-system, BlinkMacSystemFont, sans-serif !important;
+		font-size: 12.5px;
+		outline: none;
+		box-sizing: border-box;
+	}
+
+	.nudge-email-input:focus {
+		border-color: var(--accent, var(--color-primary, #ff6600));
+	}
+
+	:global(body.dark-mode) .nudge-email-input,
+	:global(body.coffee-dark-mode) .nudge-email-input,
+	:global(body.amoled-mode) .nudge-email-input {
+		background: rgba(255, 255, 255, 0.06);
+		border-color: rgba(255, 255, 255, 0.18);
+		color: #f5f5f5;
+	}
+
+	.nudge-error-text {
+		margin: 2px 0 0;
+		font-size: 11.5px;
+		color: #d9482b;
+		line-height: 1.3;
 	}
 
 	@keyframes nudgeSlideIn {

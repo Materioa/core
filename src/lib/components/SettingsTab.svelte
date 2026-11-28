@@ -68,12 +68,16 @@
         } catch {}
 
         try {
-            const res = await fetch(toApiUrl('/api/v2/wallpapers'));
+            const url = isNative ? toApiUrl('/api/v2/wallpapers') : '/api/v2/wallpapers';
+            const res = await fetch(url);
             if (res.ok) {
                 const data = await res.json();
                 if (data.success && Array.isArray(data.wallpapers)) {
                     collectionWallpapers = data.wallpapers;
                     localStorage.setItem('materio_collection_wallpapers', JSON.stringify(data.wallpapers));
+                    if (data.version) localStorage.setItem('materio_wallpapers_version', data.version);
+                    localStorage.setItem('materio_wallpapers_last_check', String(Date.now()));
+                    window.dispatchEvent(new CustomEvent('materioCollectionWallpapersUpdated', { detail: data.wallpapers }));
                 }
             }
         } catch (e) {

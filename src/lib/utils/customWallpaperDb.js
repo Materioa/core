@@ -1,5 +1,6 @@
 import { browser } from '$app/environment';
 import { getUserData } from './profile-image.js';
+import { isTauri } from '$lib/config/api.js';
 
 const DB_NAME = 'materio_wallpaper_db';
 const DB_VERSION = 1;
@@ -133,11 +134,45 @@ export async function addCustomWallpaper(dataUrl, name = 'Custom Wallpaper') {
   const id = `cw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   const thumbnailUrl = await createThumbnail(dataUrl, 320);
 
+  let storedDataUrl = dataUrl;
+  if (isTauri && window.__TAURI__?.core?.invoke) {
+    try {
+      let base64 = '';
+      let mime = 'image/webp';
+      if (dataUrl.startsWith('data:')) {
+        const m = dataUrl.match(/^data:(.*?);base64,(.*)$/);
+        if (m) {
+          mime = m[1] || 'image/webp';
+          base64 = m[2];
+        }
+      } else if (dataUrl.startsWith('http://') || dataUrl.startsWith('https://')) {
+        const res = await fetch(dataUrl);
+        if (res.ok) {
+          mime = res.headers.get('content-type') || 'image/webp';
+          const buf = await res.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let binary = '';
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          }
+          base64 = btoa(binary);
+          storedDataUrl = `data:${mime};base64,${base64}`;
+        }
+      }
+      if (base64) {
+        await window.__TAURI__.core.invoke('save_cached_wallpaper', {
+          key: `custom_${id}`,
+          dataBase64: base64
+        });
+      }
+    } catch {}
+  }
+
   const record = {
     id,
     name: name || `Custom ${existing.length + 1}`,
-    dataUrl,
-    thumbnailUrl: thumbnailUrl || dataUrl,
+    dataUrl: storedDataUrl,
+    thumbnailUrl: thumbnailUrl || storedDataUrl,
     createdAt: Date.now()
   };
 
@@ -213,11 +248,16 @@ export async function getActiveCustomWallpaper() {
   const activeId = getActiveCustomWallpaperId();
   const all = await getAllCustomWallpapers();
   if (!all || all.length === 0) return null;
-  if (activeId) {
-    const found = all.find((w) => w.id === activeId);
-    if (found) return found;
+  const record = (activeId && all.find((w) => w.id === activeId)) || all[0];
+  if (record && isTauri && window.__TAURI__?.core?.invoke) {
+    try {
+      const b64 = await window.__TAURI__.core.invoke('read_cached_wallpaper', { key: `custom_${record.id}` });
+      if (b64) {
+        return { ...record, dataUrl: `data:image/webp;base64,${b64}` };
+      }
+    } catch {}
   }
-  return all[0];
+  return record;
 }
 
 /**

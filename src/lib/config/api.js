@@ -84,6 +84,8 @@ export async function apiFetch(path, options = {}) {
   return fetch(url, options);
 }
 
+import { recordNetworkEntry } from '$lib/utils/desktopLogger.js';
+
 /**
  * Automatically intercepts window.fetch in native environments (Tauri and Capacitor)
  * so that any relative API call (/api/..., /llm, /room, etc.) resolves to the full
@@ -176,14 +178,63 @@ export function installApiInterceptor() {
         } catch {}
 
         if (typeof input === 'string' || input instanceof URL) {
-          return originalFetch(targetUrl, newInit);
+          return trackedFetch(targetUrl, newInit);
         } else if (input instanceof Request) {
-          return originalFetch(new Request(targetUrl, { ...input, ...newInit }));
+          return trackedFetch(new Request(targetUrl, { ...input, ...newInit }));
         }
       }
     }
 
-    return originalFetch(input, init);
+    return trackedFetch(input, init);
+
+    async function trackedFetch(fetchInput, fetchInit) {
+      if (!isTauri && !window.__materioDesktopLoggerInstalled) {
+        return originalFetch(fetchInput, fetchInit);
+      }
+      const startedAt = performance.now();
+      const startedDateTime = new Date().toISOString();
+      const reqUrl = typeof fetchInput === 'string' ? fetchInput : (fetchInput?.url || String(fetchInput));
+      const reqMethod = fetchInit?.method || (fetchInput instanceof Request ? fetchInput.method : 'GET');
+      const reqHeaders = fetchInit?.headers || (fetchInput instanceof Request ? fetchInput.headers : undefined);
+      const reqBody = typeof fetchInit?.body === 'string' ? fetchInit.body : undefined;
+      try {
+        const res = await originalFetch(fetchInput, fetchInit);
+        const durationMs = performance.now() - startedAt;
+        let previewText = '';
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('json') || ct.includes('text') || !res.ok) {
+          try {
+            previewText = await res.clone().text();
+          } catch {}
+        }
+        recordNetworkEntry({
+          startedDateTime,
+          durationMs,
+          method: reqMethod,
+          url: reqUrl,
+          requestHeaders: reqHeaders,
+          requestBody: reqBody,
+          status: res.status,
+          statusText: res.statusText,
+          responseHeaders: res.headers,
+          responseText: previewText,
+          mimeType: ct
+        });
+        return res;
+      } catch (err) {
+        recordNetworkEntry({
+          startedDateTime,
+          durationMs: performance.now() - startedAt,
+          method: reqMethod,
+          url: reqUrl,
+          requestHeaders: reqHeaders,
+          requestBody: reqBody,
+          status: 0,
+          error: err?.message || String(err)
+        });
+        throw err;
+      }
+    }
   };
 }
 

@@ -26,6 +26,7 @@
   import NudgeCards from '$lib/components/NudgeCards.svelte';
   import SoundEngine from '$lib/components/SoundEngine.svelte';
   import { installApiInterceptor, isTauri, isAndroidApp, isCapacitor } from '$lib/config/api.js';
+  import { initDesktopLogger } from '$lib/utils/desktopLogger.js';
   import { installExternalLinkHandler } from '$lib/utils/externalLinks.js';
   
   import { activeModalStore, pdfModalStore, searchModalStore, activeTab } from '$lib/stores.js';
@@ -397,6 +398,15 @@
           urlObj = new URL(rawUrl);
         }
 
+        const intentParam = urlObj.searchParams.get('intent');
+        if (intentParam || urlObj.pathname.startsWith('/intent/')) {
+          const intentName = intentParam || urlObj.pathname.replace(/^\/intent\//, '').split('/')[0];
+          if (intentName) {
+            window.dispatchEvent(new CustomEvent('materio:intent', { detail: { intent: intentName } }));
+            return;
+          }
+        }
+
         const shareId = urlObj.searchParams.get('share');
         if (shareId) {
           if (typeof window.__materioLoadShareMask === 'function') {
@@ -427,6 +437,9 @@
     }
 
     // Restore chosen app icon for desktop (Tauri)
+    if (isTauri) {
+      initDesktopLogger();
+    }
     if (isTauri && window.__TAURI__?.core?.invoke) {
       try {
         const savedIcon = localStorage.getItem('materio_app_icon');

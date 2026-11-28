@@ -739,6 +739,69 @@ const BACK_TO_APP_JS: &str = r#"
 })();
 "#;
 
+#[tauri::command]
+fn save_cached_wallpaper(app: AppHandle, key: String, data_base64: String) -> Result<String, String> {
+    use base64::Engine as _;
+    let safe_key: String = key
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if safe_key.is_empty() {
+        return Err("Invalid wallpaper cache key".to_string());
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("wallpapers");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64.trim())
+        .map_err(|e| format!("Invalid base64: {}", e))?;
+    let path = dir.join(format!("{}.bin", safe_key));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn read_cached_wallpaper(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    use base64::Engine as _;
+    let safe_key: String = key
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if safe_key.is_empty() {
+        return Ok(None);
+    }
+    let path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("wallpapers")
+        .join(format!("{}.bin", safe_key));
+    if !path.exists() {
+        return Ok(None);
+    }
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    Ok(Some(base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+#[tauri::command]
+fn save_debug_file(app: AppHandle, default_name: String, content: String) -> Result<String, String> {
+    let picked = rfd::FileDialog::new()
+        .set_file_name(&default_name)
+        .save_file();
+    if let Some(path) = picked {
+        std::fs::write(&path, content.as_bytes()).map_err(|e| e.to_string())?;
+        return Ok(path.to_string_lossy().to_string());
+    }
+    let log_dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+    let fallback_path = log_dir.join(&default_name);
+    std::fs::write(&fallback_path, content.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(fallback_path.to_string_lossy().to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -757,7 +820,10 @@ pub fn run() {
             open_external_url,
             annot_diag,
             set_app_icon,
-            save_pdf_file
+            save_pdf_file,
+            save_cached_wallpaper,
+            read_cached_wallpaper,
+            save_debug_file
         ])
         // Second launches (e.g. materio:// taps from the browser while the
         // app runs) focus the existing window and forward the URL instead

@@ -4,6 +4,9 @@
 	import { page } from '$app/stores';
 	import { get } from 'svelte/store';
 	import { activeModalStore, overlayLockStore } from '$lib/stores.js';
+	import { getAppUrls } from '$lib/utils/app-urls.js';
+	import { setCookie } from '$lib/utils/utils.js';
+	import { toApiUrl } from '$lib/config/api.js';
 
 	// Evaluates the auto-show rules managed in the admin panel (form_activity
 	// collection, ported from the parent formActivity.json) and opens the
@@ -62,6 +65,12 @@
 		if (wantUser === 'anonymous' && authed) { console.log(`[autoshow] rule “${rule.id}” skipped: needs a guest visitor`); return null; }
 		const visits = readInt('visits', 1);
 		if ((cond.minVisits || 0) > visits) { console.log(`[autoshow] rule “${rule.id}” skipped: needs ${cond.minVisits} visits (you have ${visits})`); return null; }
+		if (popup.id === 'materio-id-login' || popup.type === 'login-injector') {
+			if (authed || visits <= 3) {
+				console.log(`[autoshow] login-injector skipped: baseline requires guest & visits > 3 (authed=${authed}, visits=${visits})`);
+				return null;
+			}
+		}
 		const key = pageKey(currentPath);
 		if (Array.isArray(cond.pages) && cond.pages.length && !cond.pages.includes(key)) { console.log(`[autoshow] rule “${rule.id}” skipped: not targeted at this page`); return null; }
 		if (Array.isArray(cond.excludePages) && cond.excludePages.includes(key)) { console.log(`[autoshow] rule “${rule.id}” skipped: excluded on this page`); return null; }
@@ -74,6 +83,86 @@
 		if (rule.frequency === 'every-30days') return 720;
 		if (rule.frequency === 'custom') return Number(rule.customFrequencyHours) || 24;
 		return 24;
+	}
+
+	function loadMaterioInjectorScript(authOrigin) {
+		return new Promise((resolve) => {
+			if (window.MaterioInjector) return resolve(window.MaterioInjector);
+			const existing = document.querySelector('script[data-materio-injector]');
+			if (existing) {
+				existing.addEventListener('load', () => resolve(window.MaterioInjector || null), { once: true });
+				existing.addEventListener('error', () => resolve(null), { once: true });
+				return;
+			}
+			const s = document.createElement('script');
+			s.src = `${authOrigin.replace(/\/$/, '')}/injector.js`;
+			s.async = true;
+			s.setAttribute('data-materio-injector', '1');
+			s.onload = () => resolve(window.MaterioInjector || null);
+			s.onerror = () => resolve(null);
+			document.head.appendChild(s);
+		});
+	}
+
+	async function handleInjectedAuthSuccess(payload, authOrigin) {
+		try {
+			let data = null;
+			if (payload?.handoffCode) {
+				try {
+					const localRes = await fetch(toApiUrl('/api/v2/login'), {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ action: 'exchange', code: payload.handoffCode })
+					});
+					if (localRes.ok) data = await localRes.json();
+				} catch {}
+				if (!data?.token) {
+					try {
+						const directRes = await fetch(`${authOrigin.replace(/\/$/, '')}/api/v2/login`, {
+							method: 'POST',
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify({ action: 'exchange', code: payload.handoffCode })
+						});
+						if (directRes.ok) data = await directRes.json();
+					} catch {}
+				}
+			}
+			const token = data?.token || payload?.token;
+			const user = data?.user || null;
+			if (token) {
+				localStorage.setItem('token', token);
+				localStorage.setItem('materio_auth_token', token);
+				setCookie('token', token, 7);
+				setCookie('materio_auth_token', token, 7);
+			}
+			if (user) {
+				const userJson = JSON.stringify(user);
+				localStorage.setItem('user', userJson);
+				localStorage.setItem('materio_user', userJson);
+				setCookie('user', userJson, 7);
+				setCookie('materio_user', userJson, 7);
+			}
+			if (token) {
+				window.dispatchEvent(new CustomEvent('auth:login', { detail: { user, token } }));
+			}
+		} catch (e) {
+			console.warn('[autoshow] injected auth exchange failed:', e);
+		}
+	}
+
+	async function openLoginInjector() {
+		const appUrls = getAppUrls(window.location.origin);
+		const authOrigin = appUrls.auth;
+		const injector = await loadMaterioInjectorScript(authOrigin);
+		if (injector && typeof injector.showLoginCard === 'function') {
+			injector.showLoginCard({
+				authUrl: authOrigin,
+				callbackUrl: `${window.location.origin}/auth/callback`,
+				onSuccess: (payload) => handleInjectedAuthSuccess(payload, authOrigin)
+			});
+			return;
+		}
+		console.warn('[autoshow] MaterioInjector unavailable');
 	}
 
 	async function evaluate() {
@@ -98,9 +187,27 @@
 		const lastAny = readInt('materio_forms_last_shown', 0);
 		if (lastAny && now - lastAny < (settings.minTimeBetweenForms || 0)) return;
 
-		const rules = [...(activity.activities || [])].sort((a, b) => (a.priority || 99) - (b.priority || 99));
+		const popupsList = [...(data?.popups || [])];
+		const rawActivities = [...(activity?.activities || [])];
+
+		// Ensure baseline login-injector popup/rule exists when not yet customized in admin
+		if (!popupsList.some((p) => p && (p.id === 'materio-id-login' || p.type === 'login-injector'))) {
+			popupsList.push({ id: 'materio-id-login', kind: 'popup', type: 'login-injector', title: 'Materio ID Sign-In Card', published: true });
+		}
+		if (!rawActivities.some((r) => r && r.formId === 'materio-id-login')) {
+			rawActivities.push({
+				id: 'materio-id-login-injector',
+				enabled: true,
+				formId: 'materio-id-login',
+				trigger: { type: 'pageLoad', delay: 2500, conditions: { minVisits: 4, userType: 'anonymous', pages: [], excludePages: [] } },
+				frequency: 'daily',
+				priority: 0
+			});
+		}
+
+		const rules = rawActivities.sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99));
 		for (const rule of rules) {
-			const popup = ruleMatches(rule, data.popups, now, doneIds);
+			const popup = ruleMatches(rule, popupsList, now, doneIds);
 			if (!popup) continue;
 			const delay = Math.max(0, Number(rule.trigger?.delay) || 0);
 			console.log(`[autoshow] scheduled “${popup.id}” in ${delay}ms`);
@@ -113,7 +220,11 @@
 					// interview and the visitor would see two overlapping cards.
 					if (get(overlayLockStore)) { console.log('[autoshow] skipped, an overlay owns the screen'); return; }
 					console.log(`[autoshow] opening “${popup.id}”`);
-					activeModalStore.set(popup.id);
+					if (popup.id === 'materio-id-login' || popup.type === 'login-injector') {
+						openLoginInjector();
+					} else {
+						activeModalStore.set(popup.id);
+					}
 					localStorage.setItem(`materio_form_last_${rule.id}`, String(Date.now()));
 					localStorage.setItem('materio_forms_last_shown', String(Date.now()));
 					sessionStorage.setItem('materio_forms_session_shown', String(readInt('materio_forms_session_shown', 0) + 1));

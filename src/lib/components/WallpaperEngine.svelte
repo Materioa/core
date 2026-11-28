@@ -5,6 +5,7 @@
     import { toApiUrl } from '$lib/config/api.js';
     import HugeIcon from '$lib/components/HugeIcon.svelte';
     import { getActiveCustomWallpaper, addCustomWallpaper } from '$lib/utils/customWallpaperDb.js';
+    import { resolveCachedWallpaperUrl, syncWallpaperCatalogue } from '$lib/utils/wallpaperCache.js';
 
     let dynamicWallpaperInterval = null;
     let christmasWallpaperInterval = null;
@@ -341,12 +342,13 @@
         return slots[0].image;
     }
 
-    function applyCollectionDynamicWallpaper(wp) {
+    async function applyCollectionDynamicWallpaper(wp) {
         if (!browser || !wp) return;
         const img = getSlotImageForTime(wp.slots);
         if (img) {
+            const resolved = await resolveCachedWallpaperUrl(img);
             const homeElem = document.getElementById('home');
-            if (homeElem) homeElem.style.setProperty("--bg-img", "url('" + img + "')");
+            if (homeElem) homeElem.style.setProperty("--bg-img", "url('" + resolved + "')");
         }
     }
 
@@ -368,17 +370,36 @@
         }
     }
 
-    async function syncCollectionWallpapers() {
-        if (!browser) return;
+    function getCollectionWallpapers() {
+        if (!browser) return [];
         try {
-            const res = await fetch(toApiUrl('/api/v2/wallpapers'));
-            if (res.ok) {
-                const data = await res.json();
-                if (data.success && Array.isArray(data.wallpapers)) {
-                    localStorage.setItem('materio_collection_wallpapers', JSON.stringify(data.wallpapers));
-                }
-            }
-        } catch {}
+            const raw = localStorage.getItem('materio_collection_wallpapers');
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function findCollectionWallpaper(wallpaperType) {
+        const list = getCollectionWallpapers();
+        if (!list.length) return null;
+        return list.find((w) => w && (w.slug === wallpaperType || w.id === wallpaperType)) || null;
+    }
+
+    async function applyCollectionStandardWallpaper(wp) {
+        if (!browser || !wp) return;
+        const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+        const rawUrl = (isMobile && wp.mobileImage) ? wp.mobileImage : (wp.desktopImage || wp.mobileImage || '');
+        if (!rawUrl) return;
+        const resolved = await resolveCachedWallpaperUrl(rawUrl);
+        const homeElem = document.getElementById('home');
+        if (homeElem) homeElem.style.setProperty("--bg-img", `url('${resolved}')`);
+    }
+
+    async function syncCollectionWallpapers(force = false) {
+        if (!browser) return;
+        await syncWallpaperCatalogue({ force });
     }
 
     const STATIC_WALLPAPERS = {
@@ -407,7 +428,15 @@
             }
             const selectedCard = document.querySelector(`[data-wallpaper="${wallpaperType}"]`);
             
-            if (wallpaperType === 'dynamic') {
+            const collectionWp = findCollectionWallpaper(wallpaperType);
+            if (collectionWp) {
+                if (collectionWp.type === 'dynamic' && Array.isArray(collectionWp.slots) && collectionWp.slots.length > 0) {
+                    applyCollectionDynamicWallpaper(collectionWp);
+                    startCollectionDynamicTimer(collectionWp);
+                } else {
+                    applyCollectionStandardWallpaper(collectionWp);
+                }
+            } else if (wallpaperType === 'dynamic') {
                 applyDynamicWallpaper();
             } else if (wallpaperType === 'christmas-dynamic') {
                 applyChristmasDynamicWallpaper();
@@ -467,7 +496,15 @@
             stopChristmasWallpaperTimer();
             stopSereineWallpaperTimer();
             
-            if (wallpaperType === 'dynamic') {
+            const collectionWp = findCollectionWallpaper(wallpaperType);
+            if (collectionWp) {
+                if (collectionWp.type === 'dynamic' && Array.isArray(collectionWp.slots) && collectionWp.slots.length > 0) {
+                    applyCollectionDynamicWallpaper(collectionWp);
+                    startCollectionDynamicTimer(collectionWp);
+                } else {
+                    applyCollectionStandardWallpaper(collectionWp);
+                }
+            } else if (wallpaperType === 'dynamic') {
                 startDynamicWallpaperTimer();
             } else if (wallpaperType === 'christmas-dynamic') {
                 startChristmasWallpaperTimer();
@@ -523,6 +560,10 @@
             
             window.addEventListener('materioWallpaperChange', handleWallpaperChange);
             window.addEventListener('materioWallpaperToggle', handleWallpaperChange);
+            window.addEventListener('materioCollectionWallpapersUpdated', () => {
+                if (isWallpaperEnabled) setWallpaperAsBackground(currentWallpaperType);
+            });
+            syncCollectionWallpapers(false);
             window.addEventListener('materioCustomWallpaperActiveChange', () => {
                 if (currentWallpaperType === 'custom') applyCustomWallpaper();
             });
