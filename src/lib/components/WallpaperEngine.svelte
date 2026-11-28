@@ -111,8 +111,15 @@
         if (wallpaperData && wallpaperData.imageUrl) {
             currentSereineImageUrl = wallpaperData.imageUrl;
             if (wallpaperData.artistName) sereineArtistName = wallpaperData.artistName;
-            const homeElem = document.getElementById('home');
-            if (homeElem) homeElem.style.setProperty("--bg-img", `url('${currentSereineImageUrl}')`);
+            setBgVar(`url('${currentSereineImageUrl}')`);
+            resolveCachedWallpaperUrl(currentSereineImageUrl).then((resolved) => {
+                if (resolved && resolved !== currentSereineImageUrl && currentWallpaperType === 'sereine') {
+                    setBgVar(`url('${resolved}')`);
+                }
+            }).catch(() => {});
+            window.dispatchEvent(new CustomEvent('materioSereineUpdated', {
+                detail: { imageUrl: currentSereineImageUrl, artistName: sereineArtistName }
+            }));
             
             const sereinePreview = document.getElementById('sereinePreview');
             if (sereinePreview) {

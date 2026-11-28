@@ -87,7 +87,7 @@
     let showWallpaperStore = false;
     let showSereineModal = false;
     let sereineFrequency = 'everytime';
-    let currentSereineImageUrl = 'https://sereine.vercel.app/api/wallpapers/random?fallback=true';
+    let currentSereineImageUrl = '';
     let sereineArtistName = '';
     let sereineShuffling = false;
     let sereineLiked = false;
@@ -874,7 +874,14 @@
             } catch {}
 
             window.closeSereineWallpaperModal = () => { showSereineModal = false; };
-            window.openSereineWallpaperModal = () => { showSereineModal = true; };
+            window.openSereineWallpaperModal = () => {
+                showSereineModal = true;
+                if (!currentSereineImageUrl) handleSereineShuffle();
+            };
+            window.addEventListener('materioSereineUpdated', (ev) => {
+                if (ev?.detail?.imageUrl) currentSereineImageUrl = ev.detail.imageUrl;
+                if (ev?.detail?.artistName) sereineArtistName = ev.detail.artistName;
+            });
             window.addEventListener('materioCustomWallpaperAdded', refreshCustomWallpapers);
 
             // Auto check for updates on app launch for Android
@@ -1249,9 +1256,9 @@
             {/each}
 
             <!-- Sereine Carousel -->
-            <div class="wallpaper-preview-card" class:selected={selectedWallpaper === 'sereine'} data-wallpaper="sereine" data-bg-image="sereine" on:click={() => { selectWallpaper('sereine'); showSereineModal=true; }} on:keydown={(e) => e.key === 'Enter' && selectWallpaper('sereine')} tabindex="0" role="button">
+            <div class="wallpaper-preview-card" class:selected={selectedWallpaper === 'sereine'} data-wallpaper="sereine" data-bg-image="sereine" on:click={() => { selectWallpaper('sereine'); showSereineModal=true; if (!currentSereineImageUrl) handleSereineShuffle(); }} on:keydown={(e) => e.key === 'Enter' && selectWallpaper('sereine')} tabindex="0" role="button">
                 <div class="wallpaper-preview sereine-preview" id="sereinePreview"
-                    style="background-size: cover; background-position: center; {showSereineModal || selectedWallpaper === 'sereine' ? ("background-image: url('" + (currentSereineImageUrl || 'https://sereine.vercel.app/api/wallpapers/random?fallback=true') + "');") : 'background: linear-gradient(135deg, #1e1e24 0%, #2b2b36 100%);'}">
+                    style="background-size: cover; background-position: center; {currentSereineImageUrl ? ("background-image: url('" + currentSereineImageUrl + "');") : 'background: linear-gradient(135deg, #1e1e24 0%, #2b2b36 100%);'}">
                     <div class="wallpaper-overlay">
                         <span class="wallpaper-name">Sereine</span>
                     </div>
@@ -1409,7 +1416,7 @@
             <!-- Sereine image wrapped in skeuomorphic frame -->
             <div class="skeuomorphic-frame">
                 <div class="skeuomorphic-frame-inner">
-                    <div id="sereineModalPreview" style="width: 100%; height: 200px; background-size: cover; background-position: center; background-image: url('{currentSereineImageUrl || 'https://sereine.vercel.app/api/wallpapers/random?fallback=true'}');"></div>
+                    <div id="sereineModalPreview" style="width: 100%; height: 200px; background-size: cover; background-position: center; {currentSereineImageUrl ? ("background-image: url('" + currentSereineImageUrl + "');") : 'background: linear-gradient(135deg, #1e1e24 0%, #2b2b36 100%);'}"></div>
                 </div>
             </div>
             <div style="display: flex; gap: 8px; justify-content: center; margin-bottom: 20px;">
