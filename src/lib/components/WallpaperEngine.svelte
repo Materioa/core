@@ -17,8 +17,19 @@
 
     function getCookie(name) {
         if (!browser) return null;
+        try {
+            const lsVal = localStorage.getItem('materio_pref_' + name);
+            if (lsVal !== null) return lsVal;
+        } catch {}
         const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
-        return match ? match[2] : null;
+        return match ? decodeURIComponent(match[2]) : null;
+    }
+
+    function setBgVar(value) {
+        if (!browser) return;
+        const homeElem = document.getElementById('home');
+        if (homeElem) homeElem.style.setProperty('--bg-img', value);
+        document.documentElement.style.setProperty('--bg-img', value);
     }
 
     function checkWallpaperEnabled() {
@@ -31,6 +42,7 @@
     }
 
     function setCookie(name, value) {
+        try { if (browser) localStorage.setItem('materio_pref_' + name, String(value)); } catch {}
         if (!browser) return;
         const maxAge = 365 * 24 * 60 * 60;
         document.cookie = encodeURIComponent(name) + "=" + encodeURIComponent(value) + "; Max-Age=" + maxAge + "; Path=/; SameSite=Lax";
@@ -346,9 +358,11 @@
         if (!browser || !wp) return;
         const img = getSlotImageForTime(wp.slots);
         if (img) {
+            setBgVar(`url('${img}')`);
             const resolved = await resolveCachedWallpaperUrl(img);
-            const homeElem = document.getElementById('home');
-            if (homeElem) homeElem.style.setProperty("--bg-img", "url('" + resolved + "')");
+            if (resolved && resolved !== img) {
+                setBgVar(`url('${resolved}')`);
+            }
         }
     }
 
@@ -392,9 +406,11 @@
         const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
         const rawUrl = (isMobile && wp.mobileImage) ? wp.mobileImage : (wp.desktopImage || wp.mobileImage || '');
         if (!rawUrl) return;
+        setBgVar(`url('${rawUrl}')`);
         const resolved = await resolveCachedWallpaperUrl(rawUrl);
-        const homeElem = document.getElementById('home');
-        if (homeElem) homeElem.style.setProperty("--bg-img", `url('${resolved}')`);
+        if (resolved && resolved !== rawUrl) {
+            setBgVar(`url('${resolved}')`);
+        }
     }
 
     async function syncCollectionWallpapers(force = false) {

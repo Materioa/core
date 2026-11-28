@@ -36,6 +36,16 @@ function localOrApiUrl(path) {
   return isNative ? toApiUrl(path) : path;
 }
 
+function base64ToBlobUrl(base64, mime) {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mime || 'image/webp' }));
+}
+
 /**
  * Resolves a wallpaper image URL to a locally cached URL (Tauri app_data_dir/wallpapers
  * on desktop, Cache API on web/mobile), downloading it in the background on cache miss.
@@ -52,9 +62,9 @@ export async function resolveCachedWallpaperUrl(imageUrl) {
     try {
       const cachedB64 = await window.__TAURI__.core.invoke('read_cached_wallpaper', { key });
       if (cachedB64) {
-        const dataUrl = `data:${mime};base64,${cachedB64}`;
-        memoryObjectUrls.set(imageUrl, dataUrl);
-        return dataUrl;
+        const blobUrl = base64ToBlobUrl(cachedB64, mime);
+        memoryObjectUrls.set(imageUrl, blobUrl);
+        return blobUrl;
       }
     } catch {}
 
@@ -64,9 +74,9 @@ export async function resolveCachedWallpaperUrl(imageUrl) {
         const buf = await res.arrayBuffer();
         const b64 = arrayBufferToBase64(buf);
         window.__TAURI__.core.invoke('save_cached_wallpaper', { key, dataBase64: b64 }).catch(() => {});
-        const dataUrl = `data:${mime};base64,${b64}`;
-        memoryObjectUrls.set(imageUrl, dataUrl);
-        return dataUrl;
+        const blobUrl = URL.createObjectURL(new Blob([buf], { type: mime }));
+        memoryObjectUrls.set(imageUrl, blobUrl);
+        return blobUrl;
       }
     } catch {}
     return imageUrl;

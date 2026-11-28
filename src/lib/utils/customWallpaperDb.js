@@ -53,6 +53,9 @@ function createThumbnail(dataUrl, maxDimension = 320) {
   return new Promise((resolve) => {
     if (!browser || typeof Image === 'undefined') return resolve(dataUrl);
     const img = new Image();
+    if (!dataUrl.startsWith('data:') && !dataUrl.startsWith('blob:')) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       const canvas = document.createElement('canvas');
       let w = img.width;
@@ -185,6 +188,9 @@ export async function addCustomWallpaper(dataUrl, name = 'Custom Wallpaper') {
   });
 
   setActiveCustomWallpaperId(id);
+  if (browser) {
+    window.dispatchEvent(new CustomEvent('materioCustomWallpaperAdded', { detail: record }));
+  }
   return { success: true, wallpaper: record, count: existing.length + 1, max };
 }
 

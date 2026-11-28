@@ -95,8 +95,16 @@
     let insightroomView = 'normal';
     let viewStyleDropdownOpen = false;
     if (browser) {
-        const m1 = document.cookie.match(new RegExp('(^| )selectedWallpaper=([^;]+)'));
-        selectedWallpaper = m1 ? m1[2] : 'dynamic';
+        try {
+            const lsWp = localStorage.getItem('materio_pref_selectedWallpaper');
+            if (lsWp) selectedWallpaper = lsWp;
+            else {
+                const m1 = document.cookie.match(new RegExp('(^| )selectedWallpaper=([^;]+)'));
+                selectedWallpaper = m1 ? decodeURIComponent(m1[2]) : 'dynamic';
+            }
+        } catch {
+            selectedWallpaper = 'dynamic';
+        }
         try {
             const raw = document.cookie.match(new RegExp('(^| )insightroomSettings=([^;]+)'));
             if (raw) {
@@ -501,6 +509,11 @@
         selectedWallpaper = type;
         if (browser) {
             wallpaperEnabled = true;
+            try {
+                localStorage.setItem('materio_pref_enableBg', 'true');
+                localStorage.setItem('materio_pref_wallpaperEnabled', 'true');
+                localStorage.setItem('materio_pref_selectedWallpaper', String(type));
+            } catch {}
             setCookie('enableBg', 'true');
             setCookie('wallpaperEnabled', 'true');
             setCookie('selectedWallpaper', type);
@@ -862,6 +875,7 @@
 
             window.closeSereineWallpaperModal = () => { showSereineModal = false; };
             window.openSereineWallpaperModal = () => { showSereineModal = true; };
+            window.addEventListener('materioCustomWallpaperAdded', refreshCustomWallpapers);
 
             // Auto check for updates on app launch for Android
             if (isCapacitor) {
@@ -1267,39 +1281,19 @@
 </div>
 
 {#if showWallpaperStore}
+{@const overflowCollection = (collectionWallpapers.length ? collectionWallpapers : fallbackWallpapers).slice(MAX_ROW_WALLPAPERS)}
 <div class="promo-modal-overlay dynamic-form-overlay show" style="display:flex" on:click|self={()=>showWallpaperStore=false}>
   <div class="promo-modal dynamic-form-modal wallpaper-store-modal" style="max-width: 680px; width: 92vw;">
     <button type="button" class="promo-close-btn" on:click={()=>showWallpaperStore=false} aria-label="Close"><HugeIcon name="cancel-01" /></button>
-    <div class="promo-content dynamic-form-content-wrapper">
-      <div class="paper-mode-info" style="margin-bottom: 10px;">
+    <div class="promo-content dynamic-form-content-wrapper" style="max-height: 70vh; overflow-y: auto;">
+      <div class="paper-mode-info" style="margin-bottom: 14px;">
         <div class="paper-mode-title" style="font-size: 18px;">Wallpaper Store</div>
-        <div style="font-size: 12px; color: var(--color-text-secondary); margin-top: 2px;">
-          Browse collection wallpapers or manage your personal custom library
-        </div>
       </div>
 
-      <!-- Tab Switcher -->
-      <div style="display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--color-border); padding-bottom: 8px;">
-        <button
-          type="button"
-          style="padding: 5px 14px; border-radius: 9999px; font-size: 12px; font-weight: 500; border: 1px solid var(--color-border); background: {wallpaperStoreTab === 'collection' ? 'var(--color-primary, #eb5e28)' : 'transparent'}; color: {wallpaperStoreTab === 'collection' ? '#fff' : 'var(--color-text)'}; cursor: pointer; transition: all 0.15s ease;"
-          on:click={() => wallpaperStoreTab = 'collection'}
-        >
-          Collection ({collectionWallpapers.length || fallbackWallpapers.length})
-        </button>
-        <button
-          type="button"
-          style="padding: 5px 14px; border-radius: 9999px; font-size: 12px; font-weight: 500; border: 1px solid var(--color-border); background: {wallpaperStoreTab === 'custom' ? 'var(--color-primary, #eb5e28)' : 'transparent'}; color: {wallpaperStoreTab === 'custom' ? '#fff' : 'var(--color-text)'}; cursor: pointer; transition: all 0.15s ease;"
-          on:click={() => wallpaperStoreTab = 'custom'}
-        >
-          Custom Wallpapers ({customWallpapersList.length}/{maxCustomLimit})
-        </button>
-      </div>
-
-      {#if wallpaperStoreTab === 'collection'}
-        <!-- Collection Wallpapers Grid (Shows all, including wallpapers exceeding the row) -->
-        <div class="wallpaper-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; max-height: 55vh; overflow-y: auto; padding: 4px;">
-          {#each (collectionWallpapers.length ? collectionWallpapers : fallbackWallpapers) as w (w.id || w.slug)}
+      {#if overflowCollection.length > 0}
+        <div style="font-size: 13px; font-weight: 600; color: var(--color-text-primary); margin-bottom: 10px;">More wallpapers</div>
+        <div class="wallpaper-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; padding: 2px;">
+          {#each overflowCollection as w (w.id || w.slug)}
             <div
               class="wallpaper-preview-card"
               class:selected={selectedWallpaper === (w.slug || w.id)}
@@ -1308,6 +1302,14 @@
                 selectWallpaper(w.slug || w.id);
                 showWallpaperStore = false;
               }}
+              on:keydown={(e) => {
+                if (e.key === 'Enter') {
+                  selectWallpaper(w.slug || w.id);
+                  showWallpaperStore = false;
+                }
+              }}
+              role="button"
+              tabindex="0"
             >
               <div
                 class="wallpaper-preview"
@@ -1325,54 +1327,72 @@
             </div>
           {/each}
         </div>
-      {:else}
-        <!-- Custom Wallpapers Grid -->
-        <div id="customWallpaperStoreGrid" class="wallpaper-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; max-height: 55vh; overflow-y: auto; padding: 4px;">
-          <div class="wallpaper-preview-card" on:click={() => {
+        <hr style="border: none; border-top: 1px solid var(--color-border); margin: 16px 0;" />
+      {/if}
+
+      <div style="font-size: 13px; font-weight: 600; color: var(--color-text-primary); margin-bottom: 10px;">Custom wallpapers</div>
+      <div id="customWallpaperStoreGrid" class="wallpaper-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; padding: 2px;">
+        <div class="wallpaper-preview-card" on:click={() => {
+          if (customWallpapersList.length >= maxCustomLimit) {
+            showToastMessage('Storage limit reached (' + maxCustomLimit + ' max)', 'error');
+          } else {
+            document.getElementById('customWallpaperInput')?.click();
+          }
+        }} on:keydown={(e) => {
+          if (e.key === 'Enter') {
             if (customWallpapersList.length >= maxCustomLimit) {
               showToastMessage('Storage limit reached (' + maxCustomLimit + ' max)', 'error');
             } else {
               document.getElementById('customWallpaperInput')?.click();
             }
-          }} style="cursor:pointer; min-height: 90px;">
-            <div class="wallpaper-preview" style="display:flex; flex-direction:column; align-items:center; justify-content:center; background:var(--color-bg-card); gap:6px; height: 100%; border: 1.5px dashed var(--color-border); border-radius: 8px;">
-              <HugeIcon name="plus" />
-              <span style="font-size: 11px; font-weight: 500;">Add New</span>
-            </div>
+          }
+        }} role="button" tabindex="0" style="cursor:pointer; min-height: 90px;">
+          <div class="wallpaper-preview" style="display:flex; flex-direction:column; align-items:center; justify-content:center; background:var(--color-bg-card); gap:6px; height: 100%; border: 1.5px dashed var(--color-border); border-radius: 8px;">
+            <HugeIcon name="plus" />
+            <span style="font-size: 11px; font-weight: 500;">Add New</span>
           </div>
+        </div>
 
-          {#each customWallpapersList as wp (wp.id)}
-            <div class="wallpaper-preview-card" class:selected={selectedWallpaper === 'custom' && activeCustomId === wp.id}
-                 style="cursor:pointer; position:relative; min-height: 90px;"
-                 on:click={() => {
+        {#each customWallpapersList as wp (wp.id)}
+          <div class="wallpaper-preview-card" class:selected={selectedWallpaper === 'custom' && activeCustomId === wp.id}
+               style="cursor:pointer; position:relative; min-height: 90px;"
+               on:click={() => {
+                 setActiveCustomWallpaperId(wp.id);
+                 activeCustomId = wp.id;
+                 selectWallpaper('custom');
+               }}
+               on:keydown={(e) => {
+                 if (e.key === 'Enter') {
                    setActiveCustomWallpaperId(wp.id);
                    activeCustomId = wp.id;
                    selectWallpaper('custom');
-                 }}>
-              <div class="wallpaper-preview" style="background-image: url('{wp.thumbnailUrl || wp.dataUrl}'); background-size: cover; background-position: center; height: 100%; border-radius: 8px;">
-                <div class="wallpaper-overlay" style="display:flex; justify-content:space-between; align-items:center; padding: 4px 6px;">
-                  <span class="wallpaper-name" style="font-size: 10px; max-width: 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{wp.name || 'Custom'}</span>
-                  <button type="button" class="custom-wallpaper-remove" title="Delete" style="background: rgba(0,0,0,0.6); border: none; color: #fff; border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer;"
-                          on:click|stopPropagation={async () => {
-                            await deleteCustomWallpaper(wp.id);
-                            await refreshCustomWallpapers();
-                            if (selectedWallpaper === 'custom') {
-                              window.dispatchEvent(new CustomEvent('materioWallpaperChange', { detail: { enabled: true, wallpaperType: 'custom' } }));
-                            }
-                          }}>
-                    <HugeIcon name="cancel-01" style="font-size: 9px;" />
-                  </button>
-                </div>
-                {#if activeCustomId === wp.id}
-                  <div style="position: absolute; top: 6px; left: 6px; background: var(--color-primary, #eb5e28); color: #fff; border-radius: 50%; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.3);">
-                    ✓
-                  </div>
-                {/if}
+                 }
+               }}
+               role="button"
+               tabindex="0">
+            <div class="wallpaper-preview" style="background-image: url('{wp.thumbnailUrl || wp.dataUrl}'); background-size: cover; background-position: center; height: 100%; border-radius: 8px;">
+              <div class="wallpaper-overlay" style="display:flex; justify-content:space-between; align-items:center; padding: 4px 6px;">
+                <span class="wallpaper-name" style="font-size: 10px; max-width: 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{wp.name || 'Custom'}</span>
+                <button type="button" class="custom-wallpaper-remove" title="Delete" style="background: rgba(0,0,0,0.6); border: none; color: #fff; border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer;"
+                        on:click|stopPropagation={async () => {
+                          await deleteCustomWallpaper(wp.id);
+                          await refreshCustomWallpapers();
+                          if (selectedWallpaper === 'custom') {
+                            window.dispatchEvent(new CustomEvent('materioWallpaperChange', { detail: { enabled: true, wallpaperType: 'custom' } }));
+                          }
+                        }}>
+                  <HugeIcon name="cancel-01" style="font-size: 9px;" />
+                </button>
               </div>
+              {#if activeCustomId === wp.id}
+                <div style="position: absolute; top: 6px; left: 6px; background: var(--color-primary, #eb5e28); color: #fff; border-radius: 50%; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.3);">
+                  ✓
+                </div>
+              {/if}
             </div>
-          {/each}
-        </div>
-      {/if}
+          </div>
+        {/each}
+      </div>
     </div>
   </div>
 </div>
