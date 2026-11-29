@@ -72,7 +72,7 @@ export async function GET({ request }) {
 
 		const email = String(user.email || '').toLowerCase();
 		const emailLocked = Boolean(lock);
-		const needsPersonalEmail = !emailLocked;
+		const needsPersonalEmail = !emailLocked && email.endsWith('@paruluniversity.ac.in');
 
 		return json({ email, emailLocked, needsPersonalEmail }, { status: 200 });
 	} catch (err) {
@@ -217,30 +217,27 @@ export async function POST({ request }) {
 				}
 			}
 
-			if (!sent && smtpEmail && smtpPass) {
-				try {
-					const transporter = nodemailer.createTransport({
-						host: smtpHost,
-						port: smtpPort,
-						secure: smtpPort === 465,
-						auth: { user: smtpEmail, pass: smtpPass }
-					});
-					await transporter.sendMail({
-						from: `"${fromName}" <${smtpEmail}>`,
-						to: newEmail,
-						subject,
-						html
-					});
-					sent = true;
-				} catch (mailErr) {
-					console.error('[update-email] SMTP send error:', mailErr?.message || mailErr);
-					return json({ error: mailErr?.message || 'Failed to send verification email.' }, { status: 500 });
-				}
-			}
-
 			if (!sent) {
-				console.error('[update-email] No mail provider configured (RESEND_API_KEY or SMTP_EMAIL/SMTP_PASSWORD)');
-				return json({ error: 'Email delivery is not configured on this server.' }, { status: 500 });
+				// On Cloudflare Workers, raw SMTP TCP connections close unexpectedly.
+				// Delegate OTP email delivery to materio-auth (which uses Resend HTTP API).
+				try {
+					const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || `Bearer ${token}`;
+					const authRes = await fetch(`${AUTH_URL}/api/v2/profile/update-email`, {
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/json',
+							Authorization: authHeader
+						},
+						body: JSON.stringify({ action: 'send-otp', email: newEmail })
+					});
+					const authData = await authRes.json().catch(() => ({}));
+					if (authRes.ok && authData?.success) {
+						return json(authData, { status: 200 });
+					}
+					return json({ error: authData?.error || 'Failed to send verification email.' }, { status: authRes.status || 500 });
+				} catch (proxyErr) {
+					return json({ error: proxyErr?.message || 'Failed to send verification email.' }, { status: 500 });
+				}
 			}
 
 			return json({ success: true, otpSent: true, message: `Verification code sent to ${newEmail}` }, { status: 200 });
