@@ -3,6 +3,7 @@
     import { themeStore } from '$lib/stores.js';
     import { browser } from '$app/environment';
     import { isTauri, isCapacitor, toApiUrl, isNative } from '$lib/config/api.js';
+    import { getDiagnosticsStats, saveDiagnosticsFile, clearDiagnostics } from '$lib/utils/desktopLogger.js';
     import { HugeiconsIcon } from '@hugeicons/svelte';
     import { sfx } from '$lib/sounds/index.js';
     import {
@@ -21,6 +22,21 @@
     let accentDropdownOpen = false;
     let selectedAccent = 'default';
     let settingsSubTab = 'preferences'; // 'preferences' | 'about-app'
+    let diagStats = { consoleCount: 0, networkCount: 0 };
+
+    function refreshDiagStats() {
+        diagStats = getDiagnosticsStats();
+    }
+
+    async function exportDesktopDiagnostics(kind) {
+        try {
+            const saved = await saveDiagnosticsFile(kind);
+            refreshDiagStats();
+            showToastMessage(`Saved to ${saved}`);
+        } catch (err) {
+            showToastMessage(err?.message || 'Failed to export diagnostics', 'error');
+        }
+    }
 
     // Redirects / Landing preferences
     import { getAppStart as getLandingAppStart, setAppStart as setLandingAppStart, getSkipLanding as getLandingSkip, setSkipLanding as setLandingSkip } from '$lib/utils/landingPrefs.js';
@@ -1446,7 +1462,7 @@
         <span class="tab-text" class:active={settingsSubTab === 'preferences'} data-target="preferences"
             on:click={() => switchSettingsTab('preferences')}><b>Preferences</b></span>
         <span class="tab-text" class:active={settingsSubTab === 'about-app'} data-target="about-app"
-            on:click={() => switchSettingsTab('about-app')}><b>About the App</b></span>
+            on:click={() => { switchSettingsTab('about-app'); refreshDiagStats(); }}><b>About the App</b></span>
         <div class="active-tab-indicator" id="activeTabIndicator"></div>
     </div>
 </div>
@@ -1912,6 +1928,21 @@
         </p>
     </div>
 </div>
+
+{#if isTauri}
+<div class="card-layout" id="desktopDiagnosticsCard">
+    <h3 class="settings-card-heading">Desktop Diagnostics</h3>
+    <p class="settings-card-sub">
+        Captured {diagStats.consoleCount} console events and {diagStats.networkCount} network requests in memory.
+    </p>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;">
+        <button type="button" class="site-button" on:click={() => exportDesktopDiagnostics('har')}>Export Network HAR (.har)</button>
+        <button type="button" class="site-button" on:click={() => exportDesktopDiagnostics('log')}>Export Console (.log)</button>
+        <button type="button" class="site-button" on:click={refreshDiagStats}>Refresh</button>
+        <button type="button" class="site-button" on:click={() => { clearDiagnostics(); refreshDiagStats(); }}>Clear</button>
+    </div>
+</div>
+{/if}
 
 <!-- Creator Stamp -->
 <div class="card-layout" id="creatorInfo">
