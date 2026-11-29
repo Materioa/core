@@ -333,11 +333,10 @@
 		}
 	}
 
-	async function openEmailUpdateCard(overrides = {}) {
+	async function openEmailUpdateCard(overrides = {}, preloadedStatus = null) {
 		if (!browser) return;
-		if (isEmailLockedLocally()) return;
-		const status = await fetchEmailUpdateStatus();
-		if (status?.emailLocked) return;
+		const status = preloadedStatus ?? (await fetchEmailUpdateStatus());
+		if (status ? status.emailLocked : isEmailLockedLocally()) return;
 		if (overrides && typeof overrides === 'object') {
 			emailUpdateConfig = {
 				...emailUpdateConfig,
@@ -476,20 +475,18 @@
 			emailUpdateConfig.enabled &&
 			!card &&
 			isLoggedIn() &&
-			!isEmailLockedLocally() &&
 			!isEmailUpdateSnoozed()
 		) {
 			const status = await fetchEmailUpdateStatus();
 			console.log('[nudge] email-update status:', status);
 			if (status?.needsPersonalEmail) {
-				openEmailUpdateCard();
+				openEmailUpdateCard({}, status);
 			}
 		} else {
 			console.log('[nudge] email-update skipped:', {
 				enabled: emailUpdateConfig.enabled,
 				card,
 				loggedIn: isLoggedIn(),
-				lockedLocally: isEmailLockedLocally(),
 				snoozed: isEmailUpdateSnoozed()
 			});
 		}
