@@ -16,6 +16,38 @@
 	let timer = null;
 	let unsub = null;
 	let currentPath = '/';
+	let cachedPopupsList = [];
+
+	function dispatchCustomNudge(popup, rule = null) {
+		window.dispatchEvent(new CustomEvent('materio:custom-nudge', { detail: { nudge: popup, rule } }));
+	}
+
+	async function triggerNudgeById(idOrDoc) {
+		if (!browser) return false;
+		if (idOrDoc && typeof idOrDoc === 'object') {
+			dispatchCustomNudge(idOrDoc, null);
+			return true;
+		}
+		const targetId = String(idOrDoc || '').trim();
+		if (!targetId) return false;
+		let found = cachedPopupsList.find((p) => p && p.id === targetId && p.kind === 'nudge');
+		if (!found) {
+			try {
+				const uid = cachedUserId();
+				const res = await fetch(`/api/v2/forms/popups${uid ? `?userId=${encodeURIComponent(uid)}` : ''}`, { headers: { Accept: 'application/json' } });
+				if (res.ok) {
+					const d = await res.json();
+					if (Array.isArray(d?.popups)) cachedPopupsList = d.popups;
+					found = cachedPopupsList.find((p) => p && p.id === targetId && p.kind === 'nudge');
+				}
+			} catch {}
+		}
+		if (found) {
+			dispatchCustomNudge(found, null);
+			return true;
+		}
+		return false;
+	}
 
 	function readInt(key, fallback = 0) {
 		try {
@@ -188,6 +220,7 @@
 		if (lastAny && now - lastAny < (settings.minTimeBetweenForms || 0)) return;
 
 		const popupsList = [...(data?.popups || [])];
+		cachedPopupsList = popupsList;
 		const rawActivities = [...(activity?.activities || [])];
 
 		// Ensure baseline login-injector popup/rule exists when not yet customized in admin
@@ -220,7 +253,9 @@
 					// interview and the visitor would see two overlapping cards.
 					if (get(overlayLockStore)) { console.log('[autoshow] skipped, an overlay owns the screen'); return; }
 					console.log(`[autoshow] opening “${popup.id}”`);
-					if (popup.id === 'materio-id-login' || popup.type === 'login-injector') {
+					if (popup.kind === 'nudge') {
+						dispatchCustomNudge(popup, rule);
+					} else if (popup.id === 'materio-id-login' || popup.type === 'login-injector') {
 						openLoginInjector();
 					} else {
 						activeModalStore.set(popup.id);
@@ -246,12 +281,23 @@
 			localStorage.setItem('visits', String(readInt('visits', 0) + 1));
 		} catch {}
 		unsub = page.subscribe(($page) => { currentPath = $page?.url?.pathname || '/'; });
+		const onTriggerNudge = (ev) => {
+			const detail = ev?.detail;
+			if (detail?.id) triggerNudgeById(detail.id);
+			else if (detail?.nudge) triggerNudgeById(detail.nudge);
+		};
+		window.addEventListener('materio:nudge', onTriggerNudge);
+		window.__materioTriggerNudge = triggerNudgeById;
 		// Defer popup evaluation until after initial paint and critical assets settle.
 		if ('requestIdleCallback' in window) {
 			window.requestIdleCallback(() => { timer = setTimeout(evaluate, 2000); }, { timeout: 6000 });
 		} else {
 			timer = setTimeout(evaluate, 3500);
 		}
+		return () => {
+			window.removeEventListener('materio:nudge', onTriggerNudge);
+			delete window.__materioTriggerNudge;
+		};
 	});
 
 	onDestroy(() => {

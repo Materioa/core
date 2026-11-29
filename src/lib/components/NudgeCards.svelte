@@ -3,6 +3,7 @@
 	import { browser } from '$app/environment';
 	import { toApiUrl, isCapacitor, isNative } from '$lib/config/api.js';
 	import { getSignupUrl, getAppUrls } from '$lib/utils/app-urls.js';
+	import { activeModalStore } from '$lib/stores.js';
 	import * as cue from '$lib/sounds/events.js';
 
 	// Ports of the bottom-right nudge cards:
@@ -14,7 +15,9 @@
 	//      once-a-day "Create an account to see where you rank" card.
 	// One card at a time; offline > update > top-50.
 
-	let card = $state(null); // 'offline' | 'upd' | 'top50' | 'email-update' | null
+	let card = $state(null); // 'offline' | 'upd' | 'top50' | 'email-update' | 'custom' | null
+	let customNudge = $state(null);
+	let customNudgeRule = $state(null);
 	let top50Rank = $state(0);
 	let mobileVersion = $state('');
 	let mobileApkUrl = $state('');
@@ -510,7 +513,16 @@
 				openEmailUpdateCard(ev.data.payload || {});
 			}
 		};
+		const onCustomNudge = (ev) => {
+			const detail = ev?.detail || {};
+			if (!detail.nudge) return;
+			if (card === 'offline' || card === 'upd' || card === 'email-update') return;
+			customNudge = detail.nudge;
+			customNudgeRule = detail.rule || null;
+			card = 'custom';
+		};
 		window.addEventListener('materio:intent', onIntent);
+		window.addEventListener('materio:custom-nudge', onCustomNudge);
 		window.addEventListener('message', onMessage);
 		window.__materioTriggerIntent = (intent, payload) => {
 			if (intent === 'update-email') openEmailUpdateCard(payload || {});
@@ -527,10 +539,43 @@
 			window.removeEventListener('offline', syncOfflineCard);
 			window.removeEventListener('online', syncOfflineCard);
 			window.removeEventListener('materio:intent', onIntent);
+			window.removeEventListener('materio:custom-nudge', onCustomNudge);
 			window.removeEventListener('message', onMessage);
 			delete window.__materioTriggerIntent;
 		};
 	});
+	function closeCustomNudge(markDone = true) {
+		try {
+			if (markDone && customNudge?.id && customNudgeRule?.frequency === 'once') {
+				localStorage.setItem(`materio_form_done_${customNudge.id}`, '1');
+			}
+		} catch {}
+		card = null;
+		customNudge = null;
+		customNudgeRule = null;
+	}
+
+	function handleCustomNudgePrimary() {
+		const nc = customNudge?.nudge || {};
+		const action = nc.primaryAction || 'link';
+		const target = String(nc.primaryTarget || '').trim();
+		closeCustomNudge(true);
+		if (!target || action === 'dismiss') return;
+		if (action === 'link') {
+			if (isSafeNudgeUrl(target)) {
+				if (/^https?:\/\//i.test(target)) window.open(target, '_blank', 'noopener,noreferrer');
+				else window.location.href = target;
+			}
+		} else if (action === 'tab') {
+			try {
+				if (typeof window.__materioSetTab === 'function') window.__materioSetTab(target);
+			} catch {}
+		} else if (action === 'form') {
+			activeModalStore.set(target);
+		} else if (action === 'intent') {
+			window.dispatchEvent(new CustomEvent('materio:intent', { detail: { intent: target } }));
+		}
+	}
 </script>
 
 {#if card === 'offline'}
@@ -653,6 +698,30 @@
 				{/if}
 			</div>
 		</form>
+	</aside>
+{:else if card === 'custom' && customNudge}
+	{@const nc = customNudge.nudge || {}}
+	<aside id="customNudgeCard" class="leaderboard-nudge-card" role="status" aria-live="polite" aria-label={customNudge.title}>
+		<img src={nc.image || '/assets/img/greet.webp'} alt="" class="leaderboard-nudge-image" />
+		<div class="leaderboard-nudge-content">
+			<h4 class="leaderboard-nudge-title">{customNudge.title}</h4>
+			{#if customNudge.description}
+				<p class="leaderboard-nudge-text">{@html formatNudgeText(customNudge.description)}</p>
+			{/if}
+			<div class="leaderboard-nudge-actions">
+				{#if nc.primaryAction !== 'dismiss'}
+					<button type="button" class="leaderboard-nudge-btn leaderboard-nudge-btn-primary" onclick={handleCustomNudgePrimary}>
+						{nc.primaryLabel || customNudge.submitButton?.text || 'Open'}
+					</button>
+				{/if}
+				<button type="button" class="leaderboard-nudge-btn" onclick={() => closeCustomNudge(true)}>
+					{nc.dismissLabel || 'Dismiss'}
+				</button>
+			</div>
+			{#if nc.hint}
+				<p class="nudge-hint"><span>{nc.hint}</span></p>
+			{/if}
+		</div>
 	</aside>
 {/if}
 

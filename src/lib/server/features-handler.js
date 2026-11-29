@@ -898,7 +898,7 @@ async function handleForms(request, url) {
               .find(
                 {
                   published: true,
-                  kind: { $in: ['popup', 'wizard', 'form'] },
+                  kind: { $in: ['popup', 'wizard', 'form', 'nudge'] },
                   $or: [
                     { endDate: { $exists: false } },
                     { endDate: null },
@@ -923,13 +923,14 @@ async function handleForms(request, url) {
                     steps: 1,
                     elements: 1,
                     fields: 1,
+                    nudge: 1,
                     published: 1,
                     updatedAt: 1
                   }
                 }
               )
               .sort({ updatedAt: -1 })
-              .limit(5)
+              .limit(25)
               .toArray(),
             5000,
             'popup configs find'
