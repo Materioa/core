@@ -38,6 +38,77 @@
 
 	const TOP50_KEY = 'materio_top50_nudge_shown_on';
 
+	function isSafeNudgeUrl(url) {
+		const trimmed = String(url || '').trim();
+		return /^(https?:\/\/|mailto:|\/(?!\/))/i.test(trimmed);
+	}
+
+	function escapeHtml(str) {
+		return String(str)
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;');
+	}
+
+	function buildAnchorHtml(href, labelHtml) {
+		const safeHref = escapeHtml(href.trim());
+		const external = /^https?:\/\//i.test(href.trim());
+		const attrs = external ? ' target="_blank" rel="noopener noreferrer"' : '';
+		return `<a href="${safeHref}"${attrs}>${labelHtml}</a>`;
+	}
+
+	/**
+	 * Render minimal markdown and allowlisted inline HTML tags for nudge copy
+	 * without letting arbitrary HTML/scripts or underscores inside URLs break output.
+	 */
+	function formatNudgeText(input) {
+		if (!input) return '';
+		const stash = [];
+		const hold = (html) => {
+			const token = `\u0000NUDGE${stash.length}\u0000`;
+			stash.push(html);
+			return token;
+		};
+
+		let text = String(input);
+
+		// 1. Preserve allowlisted <a href="...">...</a> tags
+		text = text.replace(/<a\s+[^>]*href=(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi, (_, _q, href, label) => {
+			if (!isSafeNudgeUrl(href)) return escapeHtml(label);
+			return hold(buildAnchorHtml(href, escapeHtml(label)));
+		});
+
+		// 2. Preserve allowlisted simple inline HTML tags
+		text = text.replace(/<br\s*\/?>/gi, () => hold('<br>'));
+		text = text.replace(/<(strong|b|em|i|u|code)>([\s\S]*?)<\/\1>/gi, (_, tag, inner) => {
+			const safeTag = tag.toLowerCase();
+			return hold(`<${safeTag}>${escapeHtml(inner)}</${safeTag}>`);
+		});
+
+		// 3. Escape any remaining raw HTML
+		text = escapeHtml(text);
+
+		// 4. Parse markdown links before emphasis so underscores in URLs are untouched
+		text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => {
+			if (!isSafeNudgeUrl(href)) return label;
+			return hold(buildAnchorHtml(href, label));
+		});
+
+		// 5. Parse inline code before emphasis
+		text = text.replace(/`([^`]+)`/g, (_, code) => hold(`<code>${code}</code>`));
+
+		// 6. Minimal markdown emphasis & line breaks
+		text = text
+			.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+			.replace(/__(.+?)__/g, '<strong>$1</strong>')
+			.replace(/\*(.+?)\*/g, '<em>$1</em>')
+			.replace(/(^|\W)_([^_]+?)_(?=\W|$)/g, '$1<em>$2</em>')
+			.replace(/\r?\n/g, '<br>');
+
+		return text.replace(/\u0000NUDGE(\d+)\u0000/g, (_, idx) => stash[Number(idx)] ?? '');
+	}
+
 	function todayKey() {
 		try {
 			return new Date().toISOString().split('T')[0];
@@ -530,7 +601,7 @@
 				{emailUpdateStep === 'success' ? 'Email Updated & Locked' : (emailUpdateConfig.title || 'Terms Updated')}
 			</h4>
 			{#if emailUpdateStep === 'email'}
-				<p class="leaderboard-nudge-text">{emailUpdateConfig.message}</p>
+				<p class="leaderboard-nudge-text">{@html formatNudgeText(emailUpdateConfig.message)}</p>
 				<input
 					type="email"
 					bind:value={newPersonalEmail}
@@ -690,6 +761,29 @@
 	:global(body.dark-mode) .leaderboard-nudge-text,
 	:global(body.coffee-dark-mode) .leaderboard-nudge-text {
 		color: #b0b0b0;
+	}
+
+	.leaderboard-nudge-text :global(a) {
+		color: var(--accent, var(--color-primary, #ff6600));
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		font-weight: 500;
+	}
+
+	.leaderboard-nudge-text :global(a:hover) {
+		opacity: 0.85;
+	}
+
+	.leaderboard-nudge-text :global(code) {
+		background: rgba(0, 0, 0, 0.07);
+		padding: 1px 5px;
+		border-radius: 4px;
+		font-size: 12px;
+	}
+
+	:global(body.dark-mode) .leaderboard-nudge-text :global(code),
+	:global(body.coffee-dark-mode) .leaderboard-nudge-text :global(code) {
+		background: rgba(255, 255, 255, 0.1);
 	}
 
 	.leaderboard-nudge-actions {
