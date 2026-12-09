@@ -190,6 +190,7 @@ import HugeIcon from './HugeIcon.svelte';
     // --- Should Display Check ---
     function shouldDisplayPromotion(data) {
         if (!data || data.enabled === false || data.isActive === false) return false;
+        if (!data.title && !data.description) return false;
         if (!checkDeviceType(data.showOn)) return false;
 
         if (data.isLimitedOffer && data.startDate && data.endDate) {
@@ -200,7 +201,15 @@ import HugeIcon from './HugeIcon.svelte';
             if (!isNaN(endDate.getTime()) && now > endDate) return false;
         }
 
+        const promoId = promoMagicId(data);
         if (browser && typeof localStorage !== 'undefined') {
+            const lastShownId = localStorage.getItem('promoLastShownId');
+            if (lastShownId && lastShownId !== promoId) {
+                // A different/new promotion was published; reset old promo's suppression flags
+                localStorage.removeItem('promoDoNotShowAgain');
+                localStorage.removeItem('promoLastShown');
+                localStorage.removeItem('promoRemindLaterTime');
+            }
             const dontShowAgain = localStorage.getItem('promoDoNotShowAgain');
             if (dontShowAgain === 'true') return false;
         }
@@ -261,13 +270,16 @@ import HugeIcon from './HugeIcon.svelte';
         }
 
         // Primary button
-        if (data.buttons && data.buttons.primary && data.buttons.primary.show) {
+        const resolvedPrimaryUrl = data.buttons?.primary?.url || data.link || data.buttonLink || '';
+        const hasPrimaryBtn = data.buttons?.primary ? data.buttons.primary.show !== false : Boolean(data.buttonText || resolvedPrimaryUrl);
+        if (hasPrimaryBtn) {
             showPrimaryBtn = true;
-            primaryText = (data.buttons.primary.text && data.buttons.primary.text.trim() !== '')
-                ? data.buttons.primary.text
+            const rawPrimaryText = data.buttons?.primary?.text ?? data.buttonText ?? data.ctaText ?? '';
+            primaryText = (rawPrimaryText && rawPrimaryText.trim() !== '')
+                ? rawPrimaryText
                 : 'View Offer';
             
-            const rawIcon = data.buttons.primary.icon;
+            const rawIcon = data.buttons?.primary?.icon ?? data.buttonPrimaryIcon;
             if (rawIcon && rawIcon.trim() !== '' && rawIcon !== '&#8206;' && rawIcon !== '\u200E') {
                 showPrimaryIcon = true;
                 primaryIconName = normalizeIconName(rawIcon, 'tag');
@@ -278,9 +290,9 @@ import HugeIcon from './HugeIcon.svelte';
                 primaryIconName = 'tag';
             }
 
-            if (data.link && data.link !== 'null' && data.link !== null) {
-                primaryHref = data.link;
-                primaryTarget = data.link.startsWith('#') ? '_self' : '_blank';
+            if (resolvedPrimaryUrl && resolvedPrimaryUrl !== 'null' && resolvedPrimaryUrl !== null) {
+                primaryHref = resolvedPrimaryUrl;
+                primaryTarget = resolvedPrimaryUrl.startsWith('#') ? '_self' : '_blank';
             } else {
                 primaryHref = '#';
                 primaryTarget = '_self';
@@ -290,13 +302,15 @@ import HugeIcon from './HugeIcon.svelte';
         }
 
         // Secondary button
-        if (data.buttons && data.buttons.secondary && data.buttons.secondary.show) {
+        const hasSecondaryBtn = data.buttons?.secondary ? data.buttons.secondary.show !== false : Boolean(data.buttonSecondaryText);
+        if (hasSecondaryBtn) {
             showSecondaryBtn = true;
-            secondaryText = (data.buttons.secondary.text && data.buttons.secondary.text.trim() !== '')
-                ? data.buttons.secondary.text
+            const rawSecondaryText = data.buttons?.secondary?.text ?? data.buttonSecondaryText ?? '';
+            secondaryText = (rawSecondaryText && rawSecondaryText.trim() !== '')
+                ? rawSecondaryText
                 : 'Remind me later';
             
-            const rawSecIcon = data.buttons.secondary.icon;
+            const rawSecIcon = data.buttons?.secondary?.icon ?? data.buttonSecondaryIcon;
             if (rawSecIcon && rawSecIcon.trim() !== '' && rawSecIcon !== '&#8206;' && rawSecIcon !== '\u200E') {
                 showSecondaryIcon = true;
                 secondaryIconName = normalizeIconName(rawSecIcon, 'clock');
@@ -361,6 +375,7 @@ import HugeIcon from './HugeIcon.svelte';
                 if (browser) {
                     document.body.classList.add('modal-open');
                     localStorage.setItem('promoLastShown', Date.now().toString());
+                    localStorage.setItem('promoLastShownId', promoMagicId(data));
                 }
                 firePromoMagic('open');
             }
@@ -692,9 +707,9 @@ import HugeIcon from './HugeIcon.svelte';
 
         initMobileSwipe();
         if ('requestIdleCallback' in window) {
-            window.requestIdleCallback(() => { setTimeout(loadAndDisplayPromotion, 5000); }, { timeout: 10000 });
+            window.requestIdleCallback(() => { setTimeout(loadAndDisplayPromotion, 1500); }, { timeout: 4000 });
         } else {
-            setTimeout(loadAndDisplayPromotion, 7000);
+            setTimeout(loadAndDisplayPromotion, 2000);
         }
     });
 

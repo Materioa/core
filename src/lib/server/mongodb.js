@@ -94,7 +94,8 @@ export async function getMongoDb() {
 				// 15s stall that outlives the request. Kept BELOW the 5000ms
 				// withMongoTimeout bound so the driver's own wait-queue error
 				// is what usually surfaces: it carries the real reason.
-				waitQueueTimeoutMS: 4000
+				waitQueueTimeoutMS: 4000,
+				family: 4
 			});
 			await client.connect();
 			const db = client.db('materio');

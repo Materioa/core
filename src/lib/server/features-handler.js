@@ -1919,29 +1919,8 @@ async function handlePromotionsFeature(request, url) {
         try {
           promos = await withMongoTimeout(
             promoCollection
-              .find(
-                { enabled: true },
-                {
-                  projection: {
-                    _id: 1,
-                    title: 1,
-                    description: 1,
-                    bannerText: 1,
-                    link: 1,
-                    ctaText: 1,
-                    isLimitedOffer: 1,
-                    startDate: 1,
-                    endDate: 1,
-                    type: 1,
-                    target: 1,
-                    badge: 1,
-                    enabled: 1,
-                    lastUpdated: 1,
-                    updatedAt: 1
-                  }
-                }
-              )
-              .limit(5)
+              .find({ $or: [{ enabled: true }, { isActive: true }] })
+              .limit(10)
               .toArray(),
             5000,
             'promotions find-enabled'
@@ -1958,9 +1937,7 @@ async function handlePromotionsFeature(request, url) {
         }
 
         if (promos.length === 0) {
-          const emptyPromo = { enabled: false, message: 'No active promotions' };
-          redisSet('promotions:active', emptyPromo, 60).catch(() => {});
-          return json(emptyPromo);
+          return json({ enabled: false, message: 'No active promotions' });
         }
 
         const activePromo = promos.find(promo => {
@@ -1972,13 +1949,17 @@ async function handlePromotionsFeature(request, url) {
         });
 
         if (activePromo) {
-          redisSet('promotions:active', activePromo, 60).catch(() => {});
-          return json(activePromo);
+          const normalizedPromo = {
+            ...activePromo,
+            id: activePromo._id?.toString?.() || activePromo.id,
+            enabled: Boolean(activePromo.enabled ?? activePromo.isActive),
+            isActive: Boolean(activePromo.isActive ?? activePromo.enabled)
+          };
+          redisSet('promotions:active', normalizedPromo, 30).catch(() => {});
+          return json(normalizedPromo);
         }
 
-        const noPromo = { enabled: false, message: 'No active promotions' };
-        redisSet('promotions:active', noPromo, 60).catch(() => {});
-        return json(noPromo);
+        return json({ enabled: false, message: 'No active promotions' });
       }
 
       case 'POST': {
@@ -3831,7 +3812,7 @@ export async function handleFeaturesRequest({ request, url, params }) {
       return cachedResponse(request, 300, () => handleExamdataFeature(request, url));
     }
     if (feature === 'promotions' && url.searchParams.get('all') !== 'true') {
-      return cachedResponse(request, 120, () => handlePromotionsFeature(request, url));
+      return cachedResponse(request, 15, () => handlePromotionsFeature(request, url));
     }
     if (feature === 'forms') {
       return cachedResponse(request, 120, () => handleForms(request, url));
