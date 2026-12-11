@@ -18,7 +18,7 @@
     let {
         packageId = 'com.materio.app',
         scheme = 'materio',
-        downloadsUrl = 'https://getmaterio.app/downloads',
+        downloadsUrl = 'https://getmaterio.app/store',
         dismissDays = 30
     } = $props();
 

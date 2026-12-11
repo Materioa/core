@@ -133,10 +133,12 @@ export function initTheme() {
 
     const savedTheme = getCookie('theme') || 'system';
     const actualMode = resolveActualMode(savedTheme);
-    const isWallpaperDark = actualMode === 'wallpaper' &&
-        typeof window !== 'undefined' &&
-        window.matchMedia &&
-        window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const wallpaperDarkPref = getCookie('wallpaperDarkMode');
+    const isWallpaperDark = actualMode === 'wallpaper' && (
+        wallpaperDarkPref === 'true' ? true :
+        wallpaperDarkPref === 'false' ? false :
+        (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    );
     const isDark = (actualMode === 'dark' || actualMode === 'coffee-dark' || actualMode === 'amoled' || isWallpaperDark);
 
     const targets = [document.documentElement];

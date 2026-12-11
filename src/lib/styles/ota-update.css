@@ -34,7 +34,7 @@ i[class*="hgi-"] {
     display: none; /* Hidden by default, shown only for Plus/Super users */
     width: 100%;
     padding: 16px 20px;
-    background: #ff8400;
+    background: var(--color-primary, var(--accent, #ff8400));
     border: none;
     border-radius: 12px;
     color: white;

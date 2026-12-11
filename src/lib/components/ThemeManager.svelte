@@ -125,7 +125,7 @@
         const currentIcon = document.getElementById('currentThemeIcon');
 
         if (currentText) {
-            const labels = { system: 'System', light: 'Light', dark: 'Dark', coffee: 'Coffee', wallpaper: 'Material Theme', amoled: 'AMOLED' };
+            const labels = { system: 'System', light: 'Light', dark: 'Dark', coffee: 'Coffee', wallpaper: 'Material You', amoled: 'AMOLED' };
             currentText.textContent = labels[mode] || 'System';
         }
 
@@ -188,7 +188,7 @@
             const isCoffeeDark = getCookie('coffeeDarkMode') === 'true';
             statusEl.textContent = isCoffeeDark ? 'Pure and concentrated espresso' : 'Smooth and creamy latte';
         } else if (mode === 'wallpaper') {
-            statusEl.textContent = 'Adapts to your wallpaper';
+            statusEl.textContent = resolveWallpaperDark() ? 'Adapts to your wallpaper (Dark)' : 'Adapts to your wallpaper';
         }
     }
 
@@ -211,6 +211,13 @@
 
     let wallpaperExtractSeq = 0;
 
+    function resolveWallpaperDark() {
+        const pref = getCookie('wallpaperDarkMode');
+        if (pref === 'true') return true;
+        if (pref === 'false') return false;
+        return resolveSystemTheme() === 'dark';
+    }
+
     async function applyWallpaperMoodTheme() {
         if (typeof document === 'undefined') return;
         const seq = ++wallpaperExtractSeq;
@@ -220,7 +227,7 @@
             if (!palette?.swatches?.length) return;
             if (seq !== wallpaperExtractSeq) return;
             if ((getCookie('theme') || 'system') !== 'wallpaper') return;
-            const tokens = generateMaterialYouTokens(palette);
+            const tokens = generateMaterialYouTokens(palette, { forceDark: resolveWallpaperDark() });
             if (!tokens) return;
 
             const wpElements = [
@@ -244,6 +251,8 @@
             const accentKey = getCookie('accentColor') || 'default';
             if (accentKey === 'default') {
                 applyAccent(tokens.primary, true);
+            } else {
+                applyAccentKey(accentKey);
             }
 
             const metaThemeColor = document.querySelector('meta[name=theme-color]');
@@ -277,7 +286,7 @@
         notifyCards.forEach(card => elements.push(card));
 
         const isWallpaper = actualMode === 'wallpaper';
-        const isDark = (actualMode === 'dark' || actualMode === 'coffee-dark' || actualMode === 'amoled' || (isWallpaper && resolveSystemTheme() === 'dark'));
+        const isDark = (actualMode === 'dark' || actualMode === 'coffee-dark' || actualMode === 'amoled' || (isWallpaper && resolveWallpaperDark()));
 
         elements.forEach(el => {
             if (el) {

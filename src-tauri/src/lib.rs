@@ -982,6 +982,8 @@ pub fn run() {
         // of opening a duplicate window.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
                 let _ = w.set_focus();
                 for arg in args.iter().skip(1) {
                     if arg.starts_with("materio://")
@@ -1065,6 +1067,35 @@ pub fn run() {
 
             // MCP server starts OFF by default. It will only be launched
             // when explicitly triggered by the user via start_mcp_server command.
+
+            // Ensure materio:// URL protocol is registered in HKCU for this executable
+            // (covers MSI installs, per-user NSIS installs without elevation, etc.).
+            #[cfg(target_os = "windows")]
+            std::thread::spawn(|| {
+                if let Ok(exe) = std::env::current_exe() {
+                    let exe_str = exe.to_string_lossy().to_string();
+                    let icon_val = format!("{},0", exe_str);
+                    let cmd_val = format!("\"{}\" \"%1\"", exe_str);
+                    let entries: [(&str, &str, &str); 5] = [
+                        ("HKCU\\Software\\Classes\\materio", "", "URL:Materio Protocol"),
+                        ("HKCU\\Software\\Classes\\materio", "URL Protocol", ""),
+                        ("HKCU\\Software\\Classes\\materio\\DefaultIcon", "", &icon_val),
+                        ("HKCU\\Software\\Classes\\materio\\shell", "", "open"),
+                        ("HKCU\\Software\\Classes\\materio\\shell\\open\\command", "", &cmd_val),
+                    ];
+                    for (key, name, data) in entries {
+                        let mut c = std::process::Command::new("reg");
+                        c.args(["add", key]);
+                        if name.is_empty() {
+                            c.args(["/ve", "/t", "REG_SZ", "/d", data, "/f"]);
+                        } else {
+                            c.args(["/v", name, "/t", "REG_SZ", "/d", data, "/f"]);
+                        }
+                        c.creation_flags(CREATE_NO_WINDOW);
+                        let _ = c.output();
+                    }
+                }
+            });
 
             // Handle launch arguments for associated links (materio:// or web URLs)
             let handle = app.handle().clone();

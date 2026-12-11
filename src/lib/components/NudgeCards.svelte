@@ -889,8 +889,8 @@
 	}
 
 	.leaderboard-nudge-btn-primary {
-		background: var(--accent, var(--color-primary, #ff6600)) !important;
-		border-color: var(--accent, var(--color-primary, #ff6600)) !important;
+		background: var(--color-primary, var(--accent, #ff8400)) !important;
+		border-color: var(--color-primary, var(--accent, #ff8400)) !important;
 		color: #fff !important;
 	}
 
@@ -927,7 +927,7 @@
 	}
 
 	.nudge-email-input:focus {
-		border-color: var(--accent, var(--color-primary, #ff6600));
+		border-color: var(--color-primary, var(--accent, #ff8400));
 	}
 
 	:global(body.dark-mode) .nudge-email-input,

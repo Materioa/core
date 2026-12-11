@@ -40,6 +40,15 @@ function resolveInitialActualTheme(mode) {
     if (mode === 'coffee') {
         return (getCookie('coffeeDarkMode') === 'true') ? 'coffee-dark' : 'coffee';
     }
+    if (mode === 'wallpaper') {
+        const wpPref = getCookie('wallpaperDarkMode');
+        if (wpPref === 'true') return 'dark';
+        if (wpPref === 'false') return 'light';
+        if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            return 'dark';
+        }
+        return 'light';
+    }
     return mode;
 }
 

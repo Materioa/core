@@ -136,8 +136,8 @@
 }
 
 .leaderboard-nudge-btn-primary {
-    background: #ff6600;
-    border-color: #ff6600;
+    background: var(--color-primary, var(--accent, #ff8400));
+    border-color: var(--color-primary, var(--accent, #ff8400));
     color: #fff;
 }
 
@@ -467,8 +467,8 @@ body.dark-mode .leaderboard-nudge-btn {
 }
 
 body.dark-mode .leaderboard-nudge-btn-primary {
-    background: #ff6600;
-    border-color: #ff6600;
+    background: var(--color-primary, var(--accent, #ff8400));
+    border-color: var(--color-primary, var(--accent, #ff8400));
     color: #fff;
 }
 

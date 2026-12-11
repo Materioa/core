@@ -7,7 +7,21 @@
  * all existing element opacity and transparency.
  */
 
-const PALETTE_CACHE_KEY = 'materio_wallpaper_palette_cache_v3';
+const PALETTE_CACHE_KEY = 'materio_wallpaper_palette_cache_v4';
+
+function getPaletteCacheKey(imageUrl) {
+	if (!imageUrl) return '';
+	if (imageUrl.length <= 200 && !imageUrl.startsWith('data:')) return imageUrl;
+	let h1 = 0x811c9dc5;
+	let h2 = 0x9e3779b9;
+	const step = Math.max(1, Math.floor(imageUrl.length / 512));
+	for (let i = 0; i < imageUrl.length; i += step) {
+		const c = imageUrl.charCodeAt(i);
+		h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+		h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+	}
+	return `wp:${imageUrl.length}:${h1.toString(36)}:${h2.toString(36)}`;
+}
 
 const WALLPAPER_TOKEN_KEYS = [
 	'--bg',
@@ -164,7 +178,7 @@ export function getCachedWallpaperPalette(imageUrl) {
 		const raw = localStorage.getItem(PALETTE_CACHE_KEY);
 		if (!raw) return null;
 		const cache = JSON.parse(raw);
-		return cache[imageUrl] || null;
+		return cache[getPaletteCacheKey(imageUrl)] || null;
 	} catch {
 		return null;
 	}
@@ -177,7 +191,7 @@ function setCachedWallpaperPalette(imageUrl, palette) {
 		const cache = raw ? JSON.parse(raw) : {};
 		const keys = Object.keys(cache);
 		if (keys.length > 20) delete cache[keys[0]];
-		cache[imageUrl] = palette;
+		cache[getPaletteCacheKey(imageUrl)] = palette;
 		localStorage.setItem(PALETTE_CACHE_KEY, JSON.stringify(cache));
 	} catch {}
 }
@@ -197,38 +211,59 @@ function loadImageElement(src, useCors) {
  * K-Means (k=10) quantization over sampled pixels to produce a rich multi-swatch palette.
  */
 function extractSwatchesFromImage(img) {
-	const size = 64;
+	const size = 96;
 	const canvas = document.createElement('canvas');
 	canvas.width = size;
 	canvas.height = size;
 	const ctx = canvas.getContext('2d', { willReadFrequently: true });
 	if (!ctx) return null;
+	ctx.imageSmoothingEnabled = true;
+	ctx.imageSmoothingQuality = 'medium';
 	ctx.drawImage(img, 0, 0, size, size);
 	const data = ctx.getImageData(0, 0, size, size).data;
 
 	const pixels = [];
 	let totalLum = 0;
+	let sumR = 0, sumG = 0, sumB = 0;
 	for (let i = 0; i < data.length; i += 4) {
 		if (data[i + 3] < 128) continue;
 		const r = data[i], g = data[i + 1], b = data[i + 2];
 		pixels.push([r, g, b]);
+		sumR += r;
+		sumG += g;
+		sumB += b;
 		totalLum += relativeLuminance(r, g, b);
 	}
 	if (pixels.length === 0) return null;
 
 	const avgLuminance = totalLum / pixels.length;
 
-	// Deterministic k-means++ style seed initialization (evenly spaced by luminance + stride)
-	const K = Math.min(10, pixels.length);
-	const sortedForInit = [...pixels].sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
-	let centroids = [];
-	for (let k = 0; k < K; k++) {
-		const idx = Math.floor(((k + 0.5) / K) * sortedForInit.length);
-		centroids.push([...sortedForInit[idx]]);
+	// Farthest-point seeding captures distinct focal accent colors even when small in area
+	const K = Math.min(12, pixels.length);
+	const centroids = [[sumR / pixels.length, sumG / pixels.length, sumB / pixels.length]];
+	const minDistSq = new Float64Array(pixels.length).fill(Infinity);
+	const stride = pixels.length > 2500 ? 2 : 1;
+	for (let k = 1; k < K; k++) {
+		const last = centroids[k - 1];
+		let bestIdx = 0;
+		let bestD = -1;
+		for (let i = 0; i < pixels.length; i += stride) {
+			const p = pixels[i];
+			const dr = p[0] - last[0];
+			const dg = p[1] - last[1];
+			const db = p[2] - last[2];
+			const d = dr * dr + dg * dg + db * db;
+			if (d < minDistSq[i]) minDistSq[i] = d;
+			if (minDistSq[i] > bestD) {
+				bestD = minDistSq[i];
+				bestIdx = i;
+			}
+		}
+		centroids.push([...pixels[bestIdx]]);
 	}
 
 	const counts = new Array(K).fill(0);
-	for (let iter = 0; iter < 10; iter++) {
+	for (let iter = 0; iter < 12; iter++) {
 		const sums = Array.from({ length: K }, () => [0, 0, 0]);
 		counts.fill(0);
 
@@ -337,7 +372,7 @@ export async function extractWallpaperPalette(imageUrl) {
 function tuneDualContrastAccent(hex, bgCardHex, isDark) {
 	const { r, g, b } = hexToRgb(hex);
 	const hsl = rgbToHsl(r, g, b);
-	const sat = hsl.s < 12 ? hsl.s : Math.max(48, Math.min(78, hsl.s));
+	const sat = hsl.s < 14 ? hsl.s : Math.max(36, Math.min(82, hsl.s));
 
 	let bestHex = hslToHex(hsl.h, sat, isDark ? 45 : 42);
 	let bestScore = -Infinity;
@@ -361,27 +396,37 @@ function tuneDualContrastAccent(hex, bgCardHex, isDark) {
  * Map the extracted multi-swatch palette onto the app's CSS variables
  * using the 60-30-10 color theory rule and dual-surface contrast tuning.
  */
-export function generateMaterialYouTokens(palette) {
+export function generateMaterialYouTokens(palette, options = {}) {
 	const swatches = palette?.swatches || [];
 	if (swatches.length === 0) return null;
 
-	const isLight = Boolean(palette.isImageLight);
+	const isLight = typeof options.forceDark === 'boolean'
+		? !options.forceDark
+		: Boolean(palette.isImageLight);
 	const byLumDesc = [...swatches].sort((a, b) => b.lum - a.lum);
 	const byLumAsc = [...swatches].sort((a, b) => a.lum - b.lum);
 
-	// Pick best accent using UI color theory:
-	// 1. Rich saturation sweet spot (35%-85%), avoiding muddy grays and neon extremes
-	// 2. Mid-tone lightness (32%-68%) for clean button & icon contrast
-	// 3. Hue harmony bonus (complementary / triadic / split-complementary vs surface hue)
+	// Pick best accent using Material You color theory:
+	// 1. Visual prominence so the wallpaper's actual subject drives the theme
+	// 2. Healthy saturation (22%-82%), avoiding muddy greys and neon extremes
+	// 3. Mid-tone lightness (28%-70%) for clean button & icon contrast
+	// 4. Gentle hue separation bonus without letting tiny opposite-hue patches hijack the palette
+	const totalPixels = swatches.reduce((acc, s) => acc + s.count, 0) || 1;
 	const dominantSurface = [...swatches].sort((a, b) => b.count - a.count)[0];
 	const accentCandidates = [...swatches].sort((a, b) => {
 		const scoreSwatch = (sw) => {
-			const satScore = sw.hsl.s < 15 ? sw.hsl.s * 0.4 : (sw.hsl.s <= 85 ? sw.hsl.s * 1.5 : 85 * 1.5 - (sw.hsl.s - 85));
-			const lumScore = 30 - Math.abs(sw.hsl.l - 48) * 0.7;
+			const ratio = sw.count / totalPixels;
+			const presence = Math.pow(ratio, 0.45) * 45;
+			const satScore =
+				sw.hsl.s < 14
+					? sw.hsl.s * 0.25 - 20
+					: sw.hsl.s <= 82
+						? sw.hsl.s * 1.1
+						: 82 * 1.1 - (sw.hsl.s - 82) * 0.8;
+			const lumScore = 24 - Math.abs(sw.hsl.l - 48) * 0.55;
 			const hDiff = hueDistance(sw.hsl.h, dominantSurface.hsl.h);
-			const harmonyBonus = hDiff >= 140 ? 28 : (hDiff >= 80 ? 22 : (hDiff >= 25 ? 14 : 0));
-			const presence = Math.pow(sw.count, 0.3) * 3;
-			return satScore + lumScore + harmonyBonus + presence;
+			const separationBonus = hDiff >= 20 ? 10 : 0;
+			return presence + satScore + lumScore + separationBonus;
 		};
 		return scoreSwatch(b) - scoreSwatch(a);
 	});

@@ -722,8 +722,12 @@
                         localStorage.setItem('materio_sereine_last_fetch', Date.now().toString());
                     }
                     const homeElem = document.getElementById('home');
-                    if (homeElem && selectedWallpaper === 'sereine') {
-                        homeElem.style.setProperty('--bg-img', `url('${currentSereineImageUrl}')`);
+                    if (selectedWallpaper === 'sereine' && currentSereineImageUrl) {
+                        const val = `url('${currentSereineImageUrl}')`;
+                        if (homeElem) homeElem.style.setProperty('--bg-img', val);
+                        document.documentElement.style.setProperty('--bg-img', val);
+                        window.__materioCurrentWallpaperUrl = currentSereineImageUrl;
+                        window.dispatchEvent(new CustomEvent('materioWallpaperImageUpdated', { detail: { url: currentSereineImageUrl } }));
                     }
                     const sereinePreview = document.getElementById('sereinePreview');
                     if (sereinePreview) {
@@ -1129,7 +1133,7 @@
     }
 
     function getThemeLabel(t) {
-        const map = { system: 'System', light: 'Light', dark: 'Dark', coffee: 'Coffee', wallpaper: 'Material Theme' };
+        const map = { system: 'System', light: 'Light', dark: 'Dark', coffee: 'Coffee', wallpaper: 'Material You' };
         return map[t] || 'System';
     }
     import HugeIcon from '$lib/components/HugeIcon.svelte';
@@ -1233,9 +1237,15 @@
                 </div>
                 <div class="theme-dropdown-item" class:active={selectedTheme === 'wallpaper'} data-theme="wallpaper" on:click={() => setTheme('wallpaper')}>
                     <div class="theme-dropdown-item-left">
-                        <span>Material Theme</span>
+                        <span>Material You</span>
                     </div>
-                    <HugeIcon name="tick-01" class="accent-check" />
+                    <div class="coffee-toggle-container" style="display:flex;align-items:center;margin-left:auto;" on:click|stopPropagation>
+                        <label class="coffee-toggle-switch" title="Toggle Material dark / light" style="position:relative;display:inline-block;width:28px;height:16px;margin-right:8px;">
+                            <input type="checkbox" id="wallpaperDarkModeToggle" checked={getCookie('wallpaperDarkMode') === 'true' || (getCookie('wallpaperDarkMode') !== 'false' && typeof document !== 'undefined' && document.body?.classList.contains('dark-mode'))} on:change={(e)=>{ const on = e.target.checked; setCookie('wallpaperDarkMode', on?'true':'false'); setTheme('wallpaper'); }}>
+                            <span class="coffee-toggle-slider" style="position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background-color:var(--color-border-medium);transition:.2s;border-radius:16px;"></span>
+                        </label>
+                        <HugeIcon name="tick-01" class="accent-check" />
+                    </div>
                 </div>
             </div>
         </div>

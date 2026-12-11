@@ -359,9 +359,9 @@ jobs:
           TAG="${{ needs.resolve-version.outputs.tag }}"
           PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
           if [ -n "$PREV_TAG" ]; then
-            COMMIT_NOTES=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" | head -n 12)
+            COMMIT_NOTES=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- **%s**%n%b" | sed '/^$/d' | head -n 30)
           else
-            COMMIT_NOTES=$(git log -n 8 --no-merges --pretty=format:"- %s")
+            COMMIT_NOTES=$(git log -n 8 --no-merges --pretty=format:"- **%s**%n%b" | sed '/^$/d' | head -n 30)
           fi
           {
             echo "## Materio ${TAG}"

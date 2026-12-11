@@ -212,6 +212,8 @@
 	let selectedProduct = $derived<ProductId | null>(initialProduct);
 	let descriptionExpanded = $state(false);
 	let copiedShare = $state(false);
+	let copiedPcLink = $state(false);
+	let isMobileDevice = $state(false);
 	let lightboxImage = $state<ScreenshotItem | null>(null);
 	let isDark = $state(false);
 	let mobileMenuOpen = $state(false);
@@ -468,7 +470,15 @@
 
 	async function shareProduct(id: ProductId) {
 		if (typeof window === "undefined") return;
-		const url = `${window.location.origin}${getProductUrl(id)}`;
+		const shareOrigin =
+			isTauri ||
+			isCapacitor ||
+			window.location.protocol === "tauri:" ||
+			window.location.protocol === "capacitor:" ||
+			/^(tauri\.localhost|capacitor\.localhost)$/i.test(window.location.hostname)
+				? "https://getmaterio.app"
+				: window.location.origin;
+		const url = `${shareOrigin}${getProductUrl(id)}`;
 		try {
 			if (navigator.share) {
 				await navigator.share({
@@ -488,7 +498,52 @@
 		}
 	}
 
+	async function openClassPackInBrowser() {
+		trackExtensionDownload();
+		const targetUrl = "https://getmaterio.app/downloads/extension/classpack-1.2.zip";
+		if (typeof window === "undefined") return;
+		const w = window as any;
+		try {
+			if (w.__TAURI__?.core?.invoke) {
+				await w.__TAURI__.core.invoke("open_external_url", { url: targetUrl });
+				return;
+			}
+			if (typeof w.__TAURI__?.invoke === "function") {
+				await w.__TAURI__.invoke("open_external_url", { url: targetUrl });
+				return;
+			}
+		} catch {}
+		window.open(targetUrl, "_blank", "noopener,noreferrer");
+	}
+
+	async function sendClassPackToPc() {
+		if (typeof window === "undefined") return;
+		const url = `https://getmaterio.app${getProductUrl("extension")}`;
+		try {
+			if (navigator.share) {
+				await navigator.share({
+					title: "ClassPack · Materio",
+					text: "Install ClassPack in Chrome, Edge, or Brave on your PC.",
+					url
+				});
+				return;
+			}
+		} catch {
+			return;
+		}
+		try {
+			await navigator.clipboard.writeText(url);
+			copiedPcLink = true;
+			setTimeout(() => {
+				copiedPcLink = false;
+			}, 2000);
+		} catch {}
+	}
+
 	onMount(() => {
+		isMobileDevice =
+			isCapacitor ||
+			(typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ""));
 		if (typeof document !== "undefined") {
 			document.body.classList.remove("coffee-mode", "coffee-dark-mode", "home-tab-active");
 			document.body.classList.add("landing-active", "landing-page-active");
@@ -688,15 +743,17 @@
 	<main class="store-canvas">
 		{#if selectedProduct === null}
 			<!-- ===================== DISCOVER VIEW (EDITORIAL APP STORE) ===================== -->
-			<div class="discover-wrap">
+			<div class="discover-wrap" class:is-in-app={isTauri || isCapacitor}>
 				<div class="discover-intro">
-					{#if isTauri || isCapacitor}
-						<a href="/home" class="back-btn" style="margin-bottom: 0.75rem; display: inline-flex;">
-							<HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
-							<span>Back to App</span>
-						</a>
-					{/if}
-					<h1 class="font-heading discover-h1">{sectionLabel}</h1>
+					<div class="discover-title-col">
+						{#if isTauri || isCapacitor}
+							<a href="/home" class="back-btn" style="margin-bottom: 0.5rem; display: inline-flex;">
+								<HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
+								<span>Back to App</span>
+							</a>
+						{/if}
+						<h1 class="font-heading discover-h1">{sectionLabel}</h1>
+					</div>
 					<p class="discover-lead">Official Materio apps for Windows, Android, and your browser.</p>
 				</div>
 
@@ -764,7 +821,7 @@
 									<div class="shelf-sub shelf-sub-dark">Education</div>
 								</div>
 							</div>
-							<span class="shelf-get-btn shelf-get-dark">{isCapacitor ? (androidUpdateAvailable ? "Update" : "Installed") : "Get"}</span>
+							<span class="shelf-get-btn shelf-get-dark">{isMobileDevice ? "Open in PC" : "Get"}</span>
 						</div>
 					</div>
 
@@ -793,7 +850,7 @@
 									<div class="shelf-sub shelf-sub-dark">Utilities</div>
 								</div>
 							</div>
-							<span class="shelf-get-btn shelf-get-dark">{isCapacitor ? (androidUpdateAvailable ? "Update" : "Installed") : "Get"}</span>
+							<span class="shelf-get-btn shelf-get-dark">{isMobileDevice ? "Open in PC" : "Get"}</span>
 						</div>
 					</div>
 				</div>
@@ -875,6 +932,14 @@
 											<span>Installed</span>
 										</button>
 									{/if}
+								{:else if app.id === "extension" && isMobileDevice}
+									<button type="button" onclick={sendClassPackToPc} class="btn-accent-pill">
+										<span>{copiedPcLink ? "Link Copied" : "Open in PC"}</span>
+									</button>
+								{:else if app.id === "extension" && isTauri}
+									<button type="button" onclick={openClassPackInBrowser} class="btn-accent-pill">
+										<span>Get</span>
+									</button>
 								{:else if rel.available && rel.downloadUrl}
 									<a
 										href={rel.downloadUrl}
@@ -1229,6 +1294,29 @@
 		font-family: "Quadrant", "Quadrant Notepad", Georgia, serif !important;
 	}
 
+	:global(html),
+	:global(body) {
+		scrollbar-width: thin;
+		scrollbar-color: rgba(120, 113, 108, 0.25) transparent;
+	}
+	:global(html)::-webkit-scrollbar,
+	:global(body)::-webkit-scrollbar {
+		width: 5px;
+		height: 5px;
+	}
+	:global(html)::-webkit-scrollbar-track,
+	:global(body)::-webkit-scrollbar-track {
+		background: transparent;
+	}
+	:global(html)::-webkit-scrollbar-thumb,
+	:global(body)::-webkit-scrollbar-thumb {
+		background: rgba(120, 113, 108, 0.28);
+		border-radius: 999px;
+	}
+	:global(body.dark-mode)::-webkit-scrollbar-thumb {
+		background: rgba(255, 255, 255, 0.18);
+	}
+
 	.store-shell {
 		width: 100%;
 		min-height: 100vh;
@@ -1399,6 +1487,14 @@
 			gap: 1.35rem;
 		}
 	}
+	.discover-wrap.is-in-app {
+		padding-top: 2.25rem;
+	}
+	.discover-title-col {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+	}
 	.discover-intro {
 		display: flex;
 		flex-direction: column;
@@ -1407,7 +1503,15 @@
 		border-bottom: 1px solid #e7e3d8;
 	}
 	@media (min-width: 720px) {
-		.discover-intro {
+		.discover-wrap.is-in-app {
+		padding-top: 2.25rem;
+	}
+	.discover-title-col {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+	}
+	.discover-intro {
 			flex-direction: row;
 			align-items: flex-end;
 			justify-content: space-between;
@@ -2099,6 +2203,11 @@
 		overflow-x: auto;
 		padding-bottom: 0.5rem;
 		scroll-snap-type: x proximity;
+		scrollbar-width: none;
+		-ms-overflow-style: none;
+	}
+	.mobile-screenshots-rail::-webkit-scrollbar {
+		display: none;
 	}
 	.mobile-shot-card {
 		flex: 0 0 auto;

@@ -205,7 +205,7 @@
         const index = getDynamicImageIndex();
         const imageUrl = `url('${DYNAMIC_PARTS[index] || DYNAMIC_PARTS[0]}')`;
         const homeElem = document.getElementById('home');
-        if (homeElem) homeElem.style.setProperty("--bg-img", imageUrl);
+        setBgVar(imageUrl);
 
         updateDynamicPreview();
             syncCollectionWallpapers();
@@ -277,7 +277,7 @@
         if (!browser) return;
         const imageUrl = getChristmasImageUrl();
         const homeElem = document.getElementById('home');
-        if (homeElem) homeElem.style.setProperty("--bg-img", imageUrl);
+        setBgVar(imageUrl);
 
         updateChristmasPreview();
     }
@@ -324,7 +324,7 @@
         const customWp = await getActiveCustomWallpaper();
         if (customWp && customWp.dataUrl) {
             const homeElem = document.getElementById('home');
-            if (homeElem) homeElem.style.setProperty("--bg-img", `url('${customWp.dataUrl}')`);
+            setBgVar(`url('${customWp.dataUrl}')`);
             
             const customPreview = document.getElementById('customPreview');
             if (customPreview) {
@@ -474,11 +474,11 @@
             } else if (wallpaperType === 'custom') {
                 applyCustomWallpaper();
             } else if (STATIC_WALLPAPERS[wallpaperType]) {
-                homeElem.style.setProperty("--bg-img", STATIC_WALLPAPERS[wallpaperType]);
+                setBgVar(STATIC_WALLPAPERS[wallpaperType]);
             } else if (selectedCard && selectedCard.dataset.bgImage && selectedCard.dataset.bgImage !== '') {
-                homeElem.style.setProperty("--bg-img", selectedCard.dataset.bgImage);
+                setBgVar(selectedCard.dataset.bgImage);
             } else {
-                homeElem.style.setProperty("--bg-img", STATIC_WALLPAPERS.default);
+                setBgVar(STATIC_WALLPAPERS.default);
             }
             
             updateSelectedCardUI(wallpaperType);
