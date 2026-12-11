@@ -600,6 +600,7 @@
 </svelte:head>
 
 <div class="store-shell">
+	{#if !isTauri && !isCapacitor}
 	<!-- Top Header -->
 	<header class="store-header">
 		<div class="store-header-inner">
@@ -682,12 +683,19 @@
 			</nav>
 		</div>
 	{/if}
+	{/if}
 
 	<main class="store-canvas">
 		{#if selectedProduct === null}
 			<!-- ===================== DISCOVER VIEW (EDITORIAL APP STORE) ===================== -->
 			<div class="discover-wrap">
 				<div class="discover-intro">
+					{#if isTauri || isCapacitor}
+						<a href="/home" class="back-btn" style="margin-bottom: 0.75rem; display: inline-flex;">
+							<HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
+							<span>Back to App</span>
+						</a>
+					{/if}
 					<h1 class="font-heading discover-h1">{sectionLabel}</h1>
 					<p class="discover-lead">Official Materio apps for Windows, Android, and your browser.</p>
 				</div>

@@ -357,6 +357,12 @@ jobs:
         run: |
           VER="${{ needs.resolve-version.outputs.version }}"
           TAG="${{ needs.resolve-version.outputs.tag }}"
+          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          if [ -n "$PREV_TAG" ]; then
+            COMMIT_NOTES=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" | head -n 12)
+          else
+            COMMIT_NOTES=$(git log -n 8 --no-merges --pretty=format:"- %s")
+          fi
           {
             echo "## Materio ${TAG}"
             echo ""
@@ -369,7 +375,11 @@ jobs:
             fi
             echo ""
             echo "### What's new"
-            echo "Auto-bump build \`${VER}\` from commit \`${{ github.sha }}\`."
+            if [ -n "$COMMIT_NOTES" ]; then
+              echo "$COMMIT_NOTES"
+            else
+              echo "- Build ${VER} from commit \`${{ github.sha }}\`."
+            fi
           } > release-notes.md
           cat release-notes.md
 
