@@ -81,6 +81,10 @@
     if (pathname === '/pricing' || pathname.startsWith('/pricing/')) return true;
     if (pathname === '/interviewer' || pathname.startsWith('/interviewer')) return true;
     if (pathname === '/downloads' || pathname.startsWith('/downloads')) return true;
+    if (pathname === '/market' || pathname.startsWith('/market/')) return true;
+    if (pathname === '/store' || pathname.startsWith('/store/')) return true;
+    if (pathname === '/connectors' || pathname.startsWith('/connectors')) return true;
+    if (pathname === '/search' || pathname.startsWith('/search')) return true;
     if (pathname === '/') {
       // In native apps, never hide app header
       try {
@@ -445,6 +449,15 @@
         const savedIcon = localStorage.getItem('materio_app_icon');
         if (savedIcon && savedIcon !== 'default') {
           window.__TAURI__.core.invoke('set_app_icon', { iconName: savedIcon }).catch(() => {});
+        }
+      } catch {}
+    } else if (!isTauri && !isCapacitor) {
+      try {
+        const savedIcon = localStorage.getItem('materio_app_icon');
+        if (savedIcon === 'terracotta' || savedIcon === 'default') {
+          document.querySelectorAll("link[rel*='icon']").forEach((el) => {
+            el.setAttribute('href', `/assets/app-icons/${savedIcon}.png`);
+          });
         }
       } catch {}
     }

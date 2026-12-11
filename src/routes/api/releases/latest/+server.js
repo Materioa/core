@@ -60,7 +60,8 @@ export async function GET({ fetch, platform }) {
 			msiUrl: null,
 			standaloneUrl: null,
 			size: null,
-			format: 'EXE Installer'
+			format: 'EXE Installer',
+			notes: null
 		},
 		android: {
 			name: null,
@@ -68,7 +69,17 @@ export async function GET({ fetch, platform }) {
 			available: false,
 			downloadUrl: null,
 			size: null,
-			format: 'APK'
+			format: 'APK',
+			notes: null
+		},
+		extension: {
+			name: null,
+			version: null,
+			available: false,
+			downloadUrl: null,
+			size: null,
+			format: 'ZIP / CRX',
+			notes: null
 		}
 	};
 
@@ -106,12 +117,19 @@ export async function GET({ fetch, platform }) {
 					|| assets.find(a => assetName(a) === 'Materio-Android.apk')
 					|| assets.find(a => assetName(a).endsWith('.apk') && !assetName(a).includes('debug'));
 			};
+			const pickExtension = (release) => {
+				const assets = release?.assets || [];
+				return assets.find(a => /materio.*extension.*\.(zip|crx|xpi)$/i.test(assetName(a)))
+					|| assets.find(a => /extension.*\.(zip|crx|xpi)$/i.test(assetName(a)));
+			};
 
 			let win = pickWindows(data);
 			let primaryWin = win.primary;
 			let winRelease = data;
 			let apkAsset = pickApk(data);
 			let apkRelease = data;
+			let extAsset = pickExtension(data);
+			let extRelease = data;
 
 			// `releases/latest` is the newest release of ANY kind, and releases here
 			// are routinely single-platform. Resolve each platform to the newest
@@ -125,7 +143,7 @@ export async function GET({ fetch, platform }) {
 			//
 			// Both platforms get the same treatment now, so `version` per platform is
 			// the newest release a user of that platform can actually install.
-			const needsScan = !primaryWin || !apkAsset;
+			const needsScan = !primaryWin || !apkAsset || !extAsset;
 			let scanned = null;
 			if (needsScan) {
 				try {
@@ -160,7 +178,14 @@ export async function GET({ fetch, platform }) {
 							apkRelease = candidate;
 						}
 					}
-					if (primaryWin && apkAsset) break;
+					if (!extAsset) {
+						const ext = pickExtension(candidate);
+						if (ext) {
+							extAsset = ext;
+							extRelease = candidate;
+						}
+					}
+					if (primaryWin && apkAsset && extAsset) break;
 				}
 			}
 
@@ -177,6 +202,34 @@ export async function GET({ fetch, platform }) {
 			const apkAvailable = Boolean(apkAsset?.browser_download_url);
 			const apkVersion = apkRelease?.tag_name || version;
 			const apkDate = apkRelease?.published_at || pubDate;
+			const extAvailable = Boolean(extAsset?.browser_download_url);
+			const extVersion = extRelease?.tag_name || version;
+			const extDate = extRelease?.published_at || pubDate;
+
+			const resolveReleaseNotes = async (releaseObj) => {
+				const body = releaseObj?.body?.trim();
+				if (body) return body;
+				const ref = releaseObj?.tag_name || releaseObj?.target_commitish;
+				if (!ref) return null;
+				try {
+					const commitRes = await fetch(
+						`https://api.github.com/repos/${GITHUB_REPO}/commits/${encodeURIComponent(ref)}`,
+						{ headers: reqHeaders }
+					);
+					if (commitRes.ok) {
+						const commitData = await commitRes.json();
+						const msg = commitData?.commit?.message?.trim();
+						if (msg) return msg;
+					}
+				} catch {}
+				return null;
+			};
+
+			const [winNotes, apkNotes, extNotes] = await Promise.all([
+				winAvailable ? resolveReleaseNotes(winRelease) : Promise.resolve(null),
+				apkAvailable ? resolveReleaseNotes(apkRelease) : Promise.resolve(null),
+				extAvailable ? resolveReleaseNotes(extRelease) : Promise.resolve(null)
+			]);
 
 			const releasePayload = {
 				version,
@@ -206,7 +259,8 @@ export async function GET({ fetch, platform }) {
 					msiUrl: winMsi?.browser_download_url || null,
 					standaloneUrl: winStandalone?.browser_download_url || null,
 					size: primaryWin ? formatBytes(primaryWin.size) : null,
-					format: primaryWin?.name?.endsWith('.msi') ? 'MSI Installer' : 'EXE Installer'
+					format: primaryWin?.name?.endsWith('.msi') ? 'MSI Installer' : 'EXE Installer',
+					notes: winNotes
 				},
 				android: {
 					name: apkAsset?.name || null,
@@ -217,7 +271,18 @@ export async function GET({ fetch, platform }) {
 					downloadUrl: apkAsset?.browser_download_url || null,
 					size: apkAsset ? formatBytes(apkAsset.size) : null,
 					pub_date: apkDate,
-					format: 'APK'
+					format: 'APK',
+					notes: apkNotes
+				},
+				extension: {
+					name: extAsset?.name || null,
+					version: extAvailable ? extVersion : null,
+					available: extAvailable,
+					downloadUrl: extAsset?.browser_download_url || null,
+					size: extAsset ? formatBytes(extAsset.size) : null,
+					pub_date: extDate,
+					format: extAsset?.name?.endsWith('.xpi') ? 'Firefox Add-on' : 'Chrome / Edge',
+					notes: extNotes
 				}
 			};
 

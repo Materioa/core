@@ -50,6 +50,8 @@ export function resolveActualMode(theme) {
         actualMode = 'light';
     } else if (actualMode === 'coffee') {
         actualMode = isCoffeeDark ? 'coffee-dark' : 'coffee';
+    } else if (actualMode === 'wallpaper') {
+        actualMode = 'wallpaper';
     }
 
     return actualMode;
@@ -82,16 +84,45 @@ export function initReadingModes() {
     document.body.classList.toggle('eink-mode', eink);
 }
 
+export function getCustomAccentHex() {
+    const raw = getCookie('customAccentHex') || (typeof localStorage !== 'undefined' ? localStorage.getItem('materio_custom_accent_hex') : null);
+    if (raw && /^#[0-9a-fA-F]{6}$/.test(raw.trim())) return raw.trim();
+    return '#ff8400';
+}
+
 export function initAccent() {
     if (typeof document === 'undefined') return;
     let accentKey = getCookie('accentColor') || 'default';
-    const hex = ACCENT_HEX_MAP[accentKey] || ACCENT_HEX_MAP.default;
-    document.documentElement.style.setProperty('--color-primary', hex);
-    document.documentElement.style.setProperty('--color-primary-alt', hex);
-    document.documentElement.style.setProperty('--accent', hex);
+    const isCustom = accentKey === 'custom';
+    let hex = isCustom ? getCustomAccentHex() : (ACCENT_HEX_MAP[accentKey] || ACCENT_HEX_MAP.default);
+    const targets = [document.documentElement];
+    if (isCustom && document.body) targets.push(document.body);
+
+    const clean = hex.replace('#', '');
+    const isHex = /^[0-9a-fA-F]{6}$/.test(clean);
+    const r = isHex ? parseInt(clean.slice(0, 2), 16) : 255;
+    const g = isHex ? parseInt(clean.slice(2, 4), 16) : 132;
+    const b = isHex ? parseInt(clean.slice(4, 6), 16) : 0;
+
+    for (const el of targets) {
+        el.style.setProperty('--color-primary', hex);
+        el.style.setProperty('--color-primary-alt', hex);
+        el.style.setProperty('--accent', hex);
+        el.style.setProperty('--tone1', hex);
+        el.style.setProperty('--tone3', hex);
+        el.style.setProperty('--color-primary-light', `rgba(${r}, ${g}, ${b}, 0.15)`);
+        el.style.setProperty('--color-primary-lighter', `rgba(${r}, ${g}, ${b}, 0.08)`);
+        el.style.setProperty('--color-primary-border', `rgba(${r}, ${g}, ${b}, 0.3)`);
+        el.style.setProperty('--color-primary-hover-light', `rgba(${r}, ${g}, ${b}, 0.25)`);
+    }
     if (document.body) {
+        if (!isCustom) {
+            ['--color-primary', '--color-primary-hover', '--color-primary-alt', '--color-primary-dark',
+             '--color-primary-light', '--color-primary-lighter', '--color-primary-border', '--color-primary-hover-light',
+             '--accent', '--tone1', '--tone2', '--tone3', '--tone4'].forEach(p => document.body.style.removeProperty(p));
+        }
         ALL_ACCENT_CLASSES.forEach(c => document.body.classList.remove(`accent-${c}`));
-        if (accentKey && accentKey !== 'default' && ALL_ACCENT_CLASSES.includes(accentKey)) {
+        if (accentKey && accentKey !== 'default' && !isCustom && ALL_ACCENT_CLASSES.includes(accentKey)) {
             document.body.classList.add(`accent-${accentKey}`);
         }
     }
@@ -102,12 +133,17 @@ export function initTheme() {
 
     const savedTheme = getCookie('theme') || 'system';
     const actualMode = resolveActualMode(savedTheme);
-    const isDark = (actualMode === 'dark' || actualMode === 'coffee-dark' || actualMode === 'amoled');
+    const isWallpaperDark = actualMode === 'wallpaper' &&
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const isDark = (actualMode === 'dark' || actualMode === 'coffee-dark' || actualMode === 'amoled' || isWallpaperDark);
 
     const targets = [document.documentElement];
     if (document.body) targets.push(document.body);
 
     targets.forEach(el => {
+        el.classList.toggle('wallpaper-mode', actualMode === 'wallpaper');
         if (isDark) {
             el.classList.add('dark-mode');
             el.classList.remove('light-mode', 'coffee-mode');

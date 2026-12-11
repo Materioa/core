@@ -20,6 +20,8 @@
 		WhatsappIcon,
 		UniversityIcon,
 		Download01Icon,
+		Search01Icon,
+		Store01Icon,
 		Bookmark01Icon,
 		Grid2X2PlusIcon,
 		PuzzleIcon,
@@ -1098,11 +1100,11 @@
 									</div>
 								</a>
 								<a
-									href="/downloads"
+									href="/store"
 									class="flex items-start gap-[20px] p-[10px] -mx-[10px] rounded-xl hover:bg-cream-100/40 transition-colors duration-200 group/item text-left font-normal"
 								>
 									<HugeiconsIcon
-										icon={Download01Icon}
+										icon={Store01Icon}
 										size={20}
 										strokeWidth={2}
 										class="text-neutral-400 mt-0.5 shrink-0"
@@ -1110,11 +1112,32 @@
 									<div class="flex flex-col">
 										<span
 											class="text-[15px] font-semibold text-neutral-900 group-hover/item:text-[#ff5400] transition-colors"
-											>Downloads</span
+											>Store</span
 										>
 										<span
 											class="text-[13px] text-neutral-400 font-medium mt-0.5"
-											>Get the App</span
+											>Get apps & extension</span
+										>
+									</div>
+								</a>
+								<a
+									href="/search"
+									class="flex items-start gap-[20px] p-[10px] -mx-[10px] rounded-xl hover:bg-cream-100/40 transition-colors duration-200 group/item text-left font-normal"
+								>
+									<HugeiconsIcon
+										icon={Search01Icon}
+										size={20}
+										strokeWidth={2}
+										class="text-neutral-400 mt-0.5 shrink-0"
+									/>
+									<div class="flex flex-col">
+										<span
+											class="text-[15px] font-semibold text-neutral-900 group-hover/item:text-[#ff5400] transition-colors"
+											>Search</span
+										>
+										<span
+											class="text-[13px] text-neutral-400 font-medium mt-0.5"
+											>Search Parul IR & PDFs</span
 										>
 									</div>
 								</a>
@@ -1510,7 +1533,7 @@
 				</div>
 			</div>
 
-			<div class="flex-grow bg-cream-50/10 relative">
+			<div class="flex-grow bg-cream-50/10 relative" style="padding-left: 2px; padding-right: 2px;">
 				<img
 					src="/assets/img/hero.webp"
 					alt="Materio Workspace"
@@ -2711,27 +2734,19 @@
 		</div>
 
 		<!-- Native Apps Banner -->
-		<div
-			use:smoothCorners={{
-				corners: { radius: 24, smoothing: 0.8 },
-			}}
-			class="w-full mt-4 p-6 sm:p-8 bg-gradient-to-r from-cream-100/40 via-white/80 to-cream-100/40 border-[2px] border-cream-300 rounded-3xl shadow-[0_8px_30px_rgba(0,0,0,0.02)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6"
-		>
-			<div class="flex items-center gap-4">
-				<div class="w-12 h-12 rounded-2xl bg-[#ff5400]/10 flex items-center justify-center shrink-0 border border-[#ff5400]/20 text-[#ff5400]">
-					<HugeiconsIcon icon={Download01Icon} size={24} />
+		<div class="native-apps-banner">
+			<div class="native-apps-info">
+				<div class="native-apps-icon">
+					<HugeiconsIcon icon={Download01Icon} size={22} />
 				</div>
-				<div>
-					<h3 class="font-heading text-lg sm:text-xl font-semibold text-cream-dark">Get Materio Native Apps</h3>
-					<p class="font-sans text-sm text-neutral-500 mt-0.5">Download for Windows & Android with offline sync and local MCP server.</p>
+				<div class="native-apps-copy">
+					<h3 class="font-heading native-apps-title">Get Materio Apps & Extension</h3>
+					<p class="font-sans native-apps-desc">Download for Windows, Android & Browser Extension with offline sync and local MCP server.</p>
 				</div>
 			</div>
 			<a
 				href="/downloads"
-				use:smoothCorners={{
-					corners: { radius: 14, smoothing: 0.8 },
-				}}
-				class="btn-dark-hero px-6 py-3 text-[14px] font-semibold text-white tracking-wide inline-flex items-center gap-2 whitespace-nowrap"
+				class="btn-dark-hero native-apps-cta"
 			>
 				<span>View Downloads</span>
 				<HugeiconsIcon icon={ArrowRight01Icon} size={16} />
@@ -2847,8 +2862,9 @@
 </main>
 
 <footer
-	class="w-full pt-16 pb-0 px-6 md:px-12 border-t border-cream-200/60 bg-white max-w-5xl mx-auto flex flex-col relative overflow-hidden"
+	class="w-full pt-16 pb-0 border-t border-cream-200/60 bg-white relative overflow-hidden"
 >
+	<div class="w-full max-w-5xl mx-auto px-6 md:px-12 flex flex-col">
 	<!-- Footer Grid -->
 	<div class="grid grid-cols-2 md:grid-cols-4 gap-8 md:gap-12 mb-12">
 		<!-- Column 1: Product -->
@@ -2911,10 +2927,16 @@
 				>Docs</a
 			>
 			<a
-				href="/downloads"
+				href="/search"
 				class="text-[16px] font-semibold text-cream-dark hover:opacity-75 transition-opacity"
 			>
-				Downloads
+				Search
+			</a>
+			<a
+				href="/store"
+				class="text-[16px] font-semibold text-cream-dark hover:opacity-75 transition-opacity"
+			>
+				Store
 			</a>
 			<a
 				href="#faqs"
@@ -3047,6 +3069,7 @@
 			class="w-[500px] sm:w-[700px] md:w-[900px] max-w-none h-auto"
 		/>
 	</div>
+	</div>
 </footer>
 
 <!-- Mobile Menu Overlay -->
@@ -3122,13 +3145,22 @@
 				</a>
 				-->
 				<a
-					href="/downloads"
+					href="/search"
+					onclick={() => (mobileMenuOpen = false)}
+					in:blurSlide={{ delay: 250 }}
+					out:fade={{ duration: 150 }}
+					class="py-5 px-7 border-t border-cream-200/60 font-exposure text-[26px] tracking-tight text-[#ff5400] hover:bg-cream-100/50 transition-colors"
+				>
+					Search
+				</a>
+				<a
+					href="/store"
 					onclick={() => (mobileMenuOpen = false)}
 					in:blurSlide={{ delay: 300 }}
 					out:fade={{ duration: 150 }}
 					class="py-5 px-7 border-t border-cream-200/60 font-exposure text-[26px] tracking-tight text-[#ff5400] hover:bg-cream-100/50 transition-colors"
 				>
-					Downloads
+					Store
 				</a>
 
 				{#if !loading && user}
@@ -3348,5 +3380,87 @@
 	:global(h1), :global(h2), :global(h3), :global(h4), :global(h5), :global(h6),
 	:global(.font-heading), :global(.font-quadrant), :global(.font-exposure) {
 		font-family: 'Quadrant', 'Quadrant Notepad', Georgia, serif !important;
+	}
+
+	/* Native Apps Download Banner (plain CSS because Tailwind isn't bundled) */
+	.native-apps-banner {
+		width: 100%;
+		margin-top: 1.5rem;
+		padding: 1.5rem 1.75rem;
+		background: linear-gradient(135deg, rgba(250, 247, 240, 0.7) 0%, rgba(255, 255, 255, 0.95) 50%, rgba(250, 247, 240, 0.7) 100%);
+		border: 1.5px solid #eadecc;
+		border-radius: 24px;
+		box-shadow: 0 8px 30px rgba(0, 0, 0, 0.025);
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 1.25rem;
+		box-sizing: border-box;
+	}
+	@media (min-width: 640px) {
+		.native-apps-banner {
+			flex-direction: row;
+			align-items: center;
+			padding: 1.75rem 2rem;
+		}
+	}
+	.native-apps-info {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+		min-width: 0;
+	}
+	.native-apps-icon {
+		width: 48px;
+		height: 48px;
+		border-radius: 16px;
+		background: rgba(255, 84, 0, 0.1);
+		border: 1px solid rgba(255, 84, 0, 0.22);
+		color: #ff5400;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+	}
+	.native-apps-copy {
+		min-width: 0;
+		text-align: left;
+	}
+	.native-apps-title {
+		font-size: 1.15rem;
+		line-height: 1.3;
+		font-weight: 600;
+		color: #252422;
+		margin: 0;
+	}
+	@media (min-width: 640px) {
+		.native-apps-title {
+			font-size: 1.25rem;
+		}
+	}
+	.native-apps-desc {
+		font-size: 0.875rem;
+		line-height: 1.5;
+		color: #737373;
+		margin: 0.25rem 0 0;
+	}
+	.native-apps-cta {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		padding: 0.75rem 1.35rem;
+		border-radius: 14px;
+		font-size: 0.875rem;
+		font-weight: 600;
+		color: #ffffff !important;
+		letter-spacing: 0.015em;
+		white-space: nowrap;
+		text-decoration: none;
+		flex-shrink: 0;
+	}
+	.native-apps-cta:active {
+		transform: scale(0.98);
 	}
 </style>

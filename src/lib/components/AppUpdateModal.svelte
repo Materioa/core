@@ -3,13 +3,14 @@
 	import { browser } from '$app/environment';
 	import { isTauri, toApiUrl } from '$lib/config/api.js';
 	import { desktopUpdateStore } from '$lib/stores.js';
+	import { startDesktopUpdateDownload, installDesktopUpdate } from '$lib/utils/desktopUpdater.js';
 	import { sfx } from '$lib/sounds/index.js';
 	import * as cue from '$lib/sounds/events.js';
 
 	// Update nudge state (desktop app only; offline + top-50 cards live in NudgeCards).
-	let activeNudge = $state(null);
+	let activeNudge = $state<string | null>(null);
 	let newVersion = $state<string>('');
-	let isInstalling = $state(false);
+	let resolvedUrl = $state<string | null>(null);
 
 	// Compare semver: returns true if v1 > v2
 	function isNewerVersion(remote: string, current: string): boolean {
@@ -45,7 +46,11 @@
 					if (update?.available) {
 						newVersion = update.version;
 						activeNudge = 'update';
-						desktopUpdateStore.set({ available: true, version: newVersion });
+						desktopUpdateStore.update((s) => ({
+							...s,
+							available: true,
+							version: newVersion
+						}));
 						cue.updateAvailable();
 						return { status: 'update', remote: newVersion, local: currentVersion() };
 					}
@@ -65,19 +70,25 @@
 				// a Windows asset (an Android-only tag must not nudge desktop).
 				const winInfo = data.windows || {};
 				if (winInfo.available === false || !winInfo.downloadUrl) {
-					desktopUpdateStore.set({ available: false, version: '' });
+					desktopUpdateStore.set({ available: false, version: '', downloadUrl: '', status: 'idle', progress: 0, error: '' });
 					return { status: 'current', remote: null, local: localVer };
 				}
 				const remoteVer = (winInfo.version || data.version || '').replace(/^v/, '');
 				console.info(`[updater] local=${localVer} remote=${remoteVer || '?'}`);
 				if (remoteVer && isNewerVersion(remoteVer, localVer)) {
 					newVersion = winInfo.version || data.version;
+					resolvedUrl = winInfo.downloadUrl || winInfo.standaloneUrl || null;
 					activeNudge = 'update';
-					desktopUpdateStore.set({ available: true, version: newVersion });
+					desktopUpdateStore.update((s) => ({
+						...s,
+						available: true,
+						version: newVersion,
+						downloadUrl: resolvedUrl || s.downloadUrl
+					}));
 					cue.updateAvailable();
 					return { status: 'update', remote: newVersion, local: localVer };
 				} else {
-					desktopUpdateStore.set({ available: false, version: '' });
+					desktopUpdateStore.set({ available: false, version: '', downloadUrl: '', status: 'idle', progress: 0, error: '' });
 					return { status: 'current', remote: remoteVer || null, local: localVer };
 				}
 			}
@@ -98,98 +109,63 @@
 		}
 	}
 
-	async function handleInstallAndRestart() {
-		isInstalling = true;
-		cue.updateInstalling();
-		// Hoisted out of the try below: the catch handler needs it to offer the
-		// manual installer, but it was declared inside the try, so on ANY
-		// failure (including the mismatch throw right after it) it was out of
-		// scope — the recovery path threw ReferenceError instead of helping.
-		let resolvedUrl: string | null = null;
-		// The navbar update icon goes away once the update starts.
-		desktopUpdateStore.set({ available: false, version: '' });
-		try {
-			// Tauri desktop app native updater & restarter
-			if (isTauri) {
-				const invoke = (window as any).__TAURI__?.core?.invoke || (window as any).__TAURI__?.invoke;
-				if (typeof invoke === 'function') {
-					let downloadUrl = null;
-					let expectedVersion = '';
-					try {
-						// Cache-busted: installing from a stale cached
-						// "latest" response would DOWNGRADE the app.
-						const res = await fetch(toApiUrl(`/api/releases/latest?t=${Date.now()}`));
-						if (res.ok) {
-							const data = await res.json();
-							expectedVersion = String(data.windows?.version || data.version || '').replace(/^v/, '');
-							downloadUrl = data.windows?.downloadUrl || data.windows?.standaloneUrl || null;
-						}
-					} catch {}
-					// Kept for the failure path so the user can still get the
-					// installer even when the in-app download fails.
-					resolvedUrl = downloadUrl;
-					// Never install a versioned asset that doesn't match the
-					// release just resolved above.
-					if (downloadUrl && expectedVersion &&
-						!downloadUrl.includes(expectedVersion) && !downloadUrl.includes('v' + expectedVersion)) {
-						throw new Error(`Update download mismatch: expected ${expectedVersion}, got ${downloadUrl}`);
-					}
+	async function handleNudgeAction() {
+		const status = $desktopUpdateStore.status;
+		if (status === 'downloading' || status === 'installing') return;
 
-					await invoke('install_update_and_restart', { downloadUrl, expectedVersion });
-					// The app is about to be torn down; this is the last cue it
-					// will ever play.
-					cue.updateInstalled();
+		if (status === 'ready') {
+			try {
+				await installDesktopUpdate();
+			} catch (err) {
+				surfaceUpdateError(err);
+			}
+			return;
+		}
+
+		try {
+			await startDesktopUpdateDownload({
+				downloadUrl: resolvedUrl || $desktopUpdateStore.downloadUrl || undefined,
+				version: newVersion || $desktopUpdateStore.version || undefined
+			});
+		} catch (err) {
+			surfaceUpdateError(err);
+		}
+	}
+
+	function surfaceUpdateError(err: unknown) {
+		console.error('Failed to update:', err);
+		cue.updateFailed();
+		const msg = String((err as any)?.message || err || 'Unknown error');
+		const fallbackUrl = resolvedUrl || $desktopUpdateStore.downloadUrl || '';
+		const openInBrowser = async () => {
+			try {
+				const invoke2 =
+					(window as any).__TAURI__?.core?.invoke || (window as any).__TAURI__?.invoke;
+				if (typeof invoke2 === 'function' && fallbackUrl) {
+					await invoke2('open_external_url', { url: fallbackUrl });
 					return;
 				}
-			}
-
-			// Fallback: navigate to downloads
-			window.location.href = '/downloads';
-		} catch (err) {
-			console.error('Failed to install update:', err);
-			cue.updateFailed();
-			const msg = String((err as any)?.message || err || 'Unknown error');
-			// Do NOT silently navigate to /downloads inside the app. That shows
-			// an in-app page the user cannot install anything from, with no
-			// explanation of what failed — which presented as the updater
-			// freezing for minutes and then giving up. Surface the real reason
-			// and offer the one path that reliably works: open the installer in
-			// the system browser so it can actually be downloaded and run.
-			const openInBrowser = async () => {
-				try {
-					const invoke2 =
-						(window as any).__TAURI__?.core?.invoke || (window as any).__TAURI__?.invoke;
-					if (typeof invoke2 === 'function' && resolvedUrl) {
-						await invoke2('open_external_url', { url: resolvedUrl });
-						return;
-					}
-				} catch {}
-				window.open(resolvedUrl || '/downloads', '_blank');
-			};
-			try {
-				// materioConfirm (not materioAlert) — only confirm resolves a
-				// boolean and offers a cancel; alert has no callback.
-				const confirmFn = (window as any).materioConfirm;
-				const message =
-					`The update could not be installed automatically.\n\n${msg}\n\n` +
-					`Open the installer in your browser to update manually?`;
-				if (typeof confirmFn === 'function') {
-					confirmFn(message, {
-						title: 'Update Failed',
-						confirmText: 'Open Installer',
-						cancelText: 'Close',
-						danger: true
-					}).then((ok) => {
-						if (ok) openInBrowser();
-					});
-				} else {
-					openInBrowser();
-				}
 			} catch {}
-		} finally {
-			isInstalling = false;
-			activeNudge = null;
-		}
+			window.open(fallbackUrl || '/store/apps/details?id=com.materio.app&platform=windows', '_blank');
+		};
+		try {
+			const confirmFn = (window as any).materioConfirm;
+			const message =
+				`The update could not be completed automatically.\n\n${msg}\n\n` +
+				`Open the installer in your browser to update manually?`;
+			if (typeof confirmFn === 'function') {
+				confirmFn(message, {
+					title: 'Update Failed',
+					confirmText: 'Open Installer',
+					cancelText: 'Close',
+					danger: true
+				}).then((ok: boolean) => {
+					if (ok) openInBrowser();
+				});
+			} else {
+				openInBrowser();
+			}
+		} catch {}
 	}
 
 	function handleDismiss() {
@@ -233,20 +209,39 @@
 		<div class="leaderboard-nudge-content">
 			<h4 class="leaderboard-nudge-title">Update Available</h4>
 			<p class="leaderboard-nudge-text">
-				{#if newVersion}
-					Version {newVersion.replace(/^v/, '')} is ready to install.
+				{#if $desktopUpdateStore.status === 'downloading'}
+					Downloading update ({$desktopUpdateStore.progress}%)…
+				{:else if $desktopUpdateStore.status === 'ready'}
+					Download complete. Ready to install and restart.
+				{:else if $desktopUpdateStore.status === 'installing'}
+					Installing update and restarting…
+				{:else if newVersion}
+					Version {newVersion.replace(/^v/, '')} is ready to download.
 				{:else}
-					A new version is ready to install.
+					A new version is ready to download.
 				{/if}
 			</p>
+			{#if $desktopUpdateStore.status === 'downloading'}
+				<div class="nudge-progress-track" aria-hidden="true">
+					<div class="nudge-progress-fill" style="width: {$desktopUpdateStore.progress}%;"></div>
+				</div>
+			{/if}
 			<div class="leaderboard-nudge-actions">
 				<button
 					type="button"
 					class="leaderboard-nudge-btn leaderboard-nudge-btn-primary"
-					disabled={isInstalling}
-					onclick={handleInstallAndRestart}
+					disabled={$desktopUpdateStore.status === 'downloading' || $desktopUpdateStore.status === 'installing'}
+					onclick={handleNudgeAction}
 				>
-					{isInstalling ? 'Updating and Restarting' : 'Update and Restart'}
+					{#if $desktopUpdateStore.status === 'downloading'}
+						Downloading {$desktopUpdateStore.progress}%
+					{:else if $desktopUpdateStore.status === 'ready'}
+						Install
+					{:else if $desktopUpdateStore.status === 'installing'}
+						Installing…
+					{:else}
+						Download
+					{/if}
 				</button>
 				<button
 					type="button"
@@ -465,5 +460,20 @@
 		.leaderboard-nudge-text {
 			font-size: 12px;
 		}
+	}
+
+	.nudge-progress-track {
+		width: 100%;
+		height: 5px;
+		border-radius: 999px;
+		background: rgba(128, 128, 128, 0.2);
+		overflow: hidden;
+		margin: 6px 0 8px;
+	}
+	.nudge-progress-fill {
+		height: 100%;
+		border-radius: 999px;
+		background: var(--color-primary, #ff8200);
+		transition: width 0.2s ease;
 	}
 </style>

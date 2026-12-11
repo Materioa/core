@@ -1,9 +1,11 @@
 <script>
     import { onMount } from 'svelte';
-    import { themeStore } from '$lib/stores.js';
+    import { goto } from '$app/navigation';
+    import { themeStore, desktopUpdateStore } from '$lib/stores.js';
     import { browser } from '$app/environment';
     import { isTauri, isCapacitor, toApiUrl, isNative } from '$lib/config/api.js';
-    import { getDiagnosticsStats, saveDiagnosticsFile, clearDiagnostics } from '$lib/utils/desktopLogger.js';
+    import { openLogsFolder } from '$lib/utils/desktopLogger.js';
+    import { startDesktopUpdateDownload, installDesktopUpdate } from '$lib/utils/desktopUpdater.js';
     import { HugeiconsIcon } from '@hugeicons/svelte';
     import { sfx } from '$lib/sounds/index.js';
     import {
@@ -15,26 +17,21 @@
         setSoundVolume,
         setSoundMaterial
     } from '$lib/sounds/index.js';
-    import { UploadCircle01Icon, McpServerIcon, Copy01Icon, CheckmarkCircle01Icon } from '@hugeicons/core-free-icons';
+    import { UploadCircle01Icon, McpServerIcon, Copy01Icon, CheckmarkCircle01Icon, Folder01Icon } from '@hugeicons/core-free-icons';
 
     let selectedTheme = 'system';
     let themeDropdownOpen = false;
     let accentDropdownOpen = false;
     let selectedAccent = 'default';
+    let customAccentHex = '#ff8400';
+    let customColorInput;
     let settingsSubTab = 'preferences'; // 'preferences' | 'about-app'
-    let diagStats = { consoleCount: 0, networkCount: 0 };
 
-    function refreshDiagStats() {
-        diagStats = getDiagnosticsStats();
-    }
-
-    async function exportDesktopDiagnostics(kind) {
+    async function openDesktopLogsFolder() {
         try {
-            const saved = await saveDiagnosticsFile(kind);
-            refreshDiagStats();
-            showToastMessage(`Saved to ${saved}`);
+            await openLogsFolder();
         } catch (err) {
-            showToastMessage(err?.message || 'Failed to export diagnostics', 'error');
+            showToastMessage(err?.message || 'Failed to open logs folder', 'error');
         }
     }
 
@@ -342,6 +339,7 @@
     // ── App Updates & Native Toast Handler (Desktop & Android) ──
     const currentAppVersion = (typeof __MATERIO_APP_VERSION__ !== 'undefined' ? __MATERIO_APP_VERSION__ : '2.1.14').replace(/^v/, '');
     let checkingAppUpdate = false;
+    let updateCheckResult = null; // { version, downloadUrl, platform } | null
 
     // Toasts are the app's lightest-weight notification, so they stay subtle
     // — native Android toasts are visual-only and this is the audio counterpart.
@@ -411,7 +409,9 @@
                         if (!verdict) {
                             showToastMessage('Update check timed out. Try again shortly.', 'warning');
                         } else if (verdict.status === 'update') {
-                            showToastMessage(`Update available: v${String(verdict.remote || '').replace(/^v/, '')} (installed v${verdict.local})`);
+                            updateCheckResult = { version: String(verdict.remote || '').replace(/^v/, ''), downloadUrl: winInfo.downloadUrl || winInfo.standaloneUrl || '', platform: 'windows' };
+                            showToastMessage(`Update available: v${updateCheckResult.version} (installed v${verdict.local})`);
+                            // toast shown above
                         } else if (verdict.status === 'current') {
                             const noWin = !winInfo.downloadUrl;
                             showToastMessage(noWin
@@ -471,6 +471,7 @@
                     let nudgeShown = false;
                     try { nudgeShown = window.__materioUpdateNudgeShown === true; } catch {}
                     if (!isManual && nudgeShown) return;
+                    updateCheckResult = { version: remoteVer, downloadUrl: rawApkUrl, platform: 'android' };
                     showToastMessage(`Version ${data.version} is available!`);
 
                     const apkUrl = rawApkUrl;
@@ -483,7 +484,7 @@
                         });
                     }
 
-                    if (isManual && isCapacitor) {
+                    if (false && isManual && isCapacitor) {
                         // In-app self-update: system downloads the APK and the
                         // package installer replaces this install in place
                         // (one system confirmation tap, data preserved).
@@ -513,6 +514,43 @@
         } finally {
             checkingAppUpdate = false;
         }
+    }
+
+    function handleSettingsDownload(e) {
+        if (e) e.stopPropagation();
+        if (isTauri) {
+            if ($desktopUpdateStore.status === 'ready') {
+                installDesktopUpdate().catch((err) => {
+                    showToastMessage(err?.message || 'Failed to install update', 'error');
+                });
+                return;
+            }
+            if ($desktopUpdateStore.status === 'downloading' || $desktopUpdateStore.status === 'installing') {
+                return;
+            }
+            startDesktopUpdateDownload({
+                downloadUrl: updateCheckResult?.downloadUrl || $desktopUpdateStore.downloadUrl || undefined,
+                version: updateCheckResult?.version || $desktopUpdateStore.version || undefined
+            }).catch((err) => {
+                showToastMessage(err?.message || 'Failed to download update', 'error');
+            });
+            return;
+        }
+        if (isCapacitor && updateCheckResult?.downloadUrl) {
+            if (window.AndroidBridge?.downloadAndInstallUpdate) {
+                window.AndroidBridge.downloadAndInstallUpdate(updateCheckResult.downloadUrl, updateCheckResult.version || '');
+            } else {
+                window.open(updateCheckResult.downloadUrl, '_system');
+            }
+        }
+    }
+
+    function handleSettingsViewDetails(e) {
+        if (e) e.stopPropagation();
+        const target = isTauri
+            ? '/store/apps/details?id=com.materio.app&platform=windows'
+            : '/store/apps/details?id=com.materio.app&platform=android';
+        goto(target);
     }
 
     function setCookie(name,val){
@@ -740,6 +778,7 @@
         { id: 'orange', name: 'Orange', color: '#ff6138' },
         { id: 'pink', name: 'Pink', color: '#f47272' },
         { id: 'grey', name: 'Grey', color: '#8a8d91' },
+        { id: 'custom', name: 'Custom', color: null, isWheel: true },
     ];
 
     export let appIcons = [
@@ -747,6 +786,12 @@
         { id: 'terracotta', name: 'Terracotta', subtitle: 'Warm Brick Orange', preview: '/assets/app-icons/terracotta.png' },
     ];
     let currentAppIcon = 'default';
+    if (browser) {
+        try {
+            const saved = localStorage.getItem('materio_app_icon');
+            if (saved === 'terracotta' || saved === 'default') currentAppIcon = saved;
+        } catch {}
+    }
 
     async function selectAppIcon(iconId) {
         if (!iconId || iconId === currentAppIcon) return;
@@ -779,10 +824,9 @@
 
         // Web preview fallback
         if (!isTauri && !window.AndroidBridge && browser) {
-            const link = document.querySelector("link[rel*='icon']");
-            if (link) {
-                link.href = `/assets/app-icons/${iconId}.png`;
-            }
+            document.querySelectorAll("link[rel*='icon']").forEach((el) => {
+                el.setAttribute('href', `/assets/app-icons/${iconId}.png`);
+            });
             showToastMessage(`App icon preview set to ${iconId === 'terracotta' ? 'Terracotta' : 'Default'}`, 'success');
         }
     }
@@ -838,8 +882,13 @@
             if (saved === 'light') selectedTheme = 'light';
             else if (saved === 'dark') selectedTheme = 'dark';
             else if (saved === 'coffee') selectedTheme = 'coffee';
+            else if (saved === 'wallpaper') selectedTheme = 'wallpaper';
             else selectedTheme = 'system';
             const savedAccent = getCookie('accentColor');
+            const savedCustomHex = getCookie('customAccentHex') || localStorage.getItem('materio_custom_accent_hex');
+            if (savedCustomHex && /^#[0-9a-fA-F]{6}$/.test(savedCustomHex.trim())) {
+                customAccentHex = savedCustomHex.trim();
+            }
             if (savedAccent) { selectedAccent = savedAccent; setTimeout(()=> applyAccentColor(savedAccent), 50); }
             // load reading toggles
             invertMode = getCookie('invertMode')==='true';
@@ -947,24 +996,55 @@
         if (window.MaterioHaptics) window.MaterioHaptics.vibrate('tap');
     }
 
-    const ACCENT_COLORS=['default','orange','yellow','green','teal','blue','pink','purple','lilac','grey'];
-    function applyAccentColor(colorKey){
+    const ACCENT_COLORS=['default','orange','yellow','green','teal','blue','pink','purple','lilac','grey','custom'];
+    function applyAccentColor(colorKey, hexOverride = null){
         document.body.classList.remove('accent-orange','accent-yellow','accent-green','accent-teal','accent-blue','accent-pink','accent-purple','accent-lilac','accent-grey');
-        if(colorKey!=='default') document.body.classList.add(`accent-${colorKey}`);
-        try { window.__materioApplyAccent?.(colorKey); } catch {}
+        if(colorKey!=='default' && colorKey!=='custom') document.body.classList.add(`accent-${colorKey}`);
+        if (colorKey === 'custom') {
+            const cHex = hexOverride || customAccentHex;
+            for (const el of [document.documentElement, document.body]) {
+                if (!el) continue;
+                el.style.setProperty('--color-primary', cHex);
+                el.style.setProperty('--color-primary-alt', cHex);
+                el.style.setProperty('--accent', cHex);
+                el.style.setProperty('--tone1', cHex);
+                el.style.setProperty('--tone3', cHex);
+            }
+        } else if (document.body) {
+            ['--color-primary', '--color-primary-hover', '--color-primary-alt', '--color-primary-dark', '--color-primary-light', '--color-primary-lighter', '--color-primary-border', '--color-primary-hover-light', '--accent', '--tone1', '--tone2', '--tone3', '--tone4'].forEach(prop => document.body.style.removeProperty(prop));
+        }
+        try { window.__materioApplyAccent?.(colorKey, hexOverride); } catch {}
         const currentText=document.getElementById('currentAccentText');
         const currentDot=document.getElementById('currentAccentDot');
-        const names={default:'Default', orange:'Orange', yellow:'Yellow', green:'Green', teal:'Teal', blue:'Blue', pink:'Pink', purple:'Purple', lilac:'Lilac', grey:'Grey'};
+        const names={default:'Default', orange:'Orange', yellow:'Yellow', green:'Green', teal:'Teal', blue:'Blue', pink:'Pink', purple:'Purple', lilac:'Lilac', grey:'Grey', custom:'Custom'};
         if(currentText) currentText.textContent=names[colorKey]||'Default';
-        if(currentDot) currentDot.style.backgroundColor='var(--color-primary)';
+        if(currentDot) {
+            currentDot.style.background = '';
+            currentDot.style.backgroundColor = colorKey === 'custom' ? (hexOverride || customAccentHex) : 'var(--color-primary)';
+        }
         document.querySelectorAll('.accent-dropdown-item').forEach(el=> el.classList.toggle('active', el.dataset.color===colorKey));
     }
     function setAccent(id) {
         selectedAccent = id;
         accentDropdownOpen = false;
-        applyAccentColor(id);
+        applyAccentColor(id, id === 'custom' ? customAccentHex : null);
         setCookie('accentColor', id);
+        if (id === 'custom') {
+            setCookie('customAccentHex', customAccentHex);
+            try { localStorage.setItem('materio_custom_accent_hex', customAccentHex); } catch {}
+            customColorInput?.click();
+        }
         if (window.MaterioHaptics) window.MaterioHaptics.vibrate('tap');
+    }
+    function handleCustomAccentInput(e) {
+        const val = e.target.value;
+        if (!val || !/^#[0-9a-fA-F]{6}$/.test(val)) return;
+        customAccentHex = val;
+        selectedAccent = 'custom';
+        setCookie('accentColor', 'custom');
+        setCookie('customAccentHex', val);
+        try { localStorage.setItem('materio_custom_accent_hex', val); } catch {}
+        applyAccentColor('custom', val);
     }
 
     function setRedirectStart(val) {
@@ -1049,7 +1129,7 @@
     }
 
     function getThemeLabel(t) {
-        const map = { system: 'System', light: 'Light', dark: 'Dark', coffee: 'Coffee' };
+        const map = { system: 'System', light: 'Light', dark: 'Dark', coffee: 'Coffee', wallpaper: 'Material Theme' };
         return map[t] || 'System';
     }
     import HugeIcon from '$lib/components/HugeIcon.svelte';
@@ -1151,6 +1231,12 @@
                         <HugeIcon name="tick-01" class="accent-check" />
                     </div>
                 </div>
+                <div class="theme-dropdown-item" class:active={selectedTheme === 'wallpaper'} data-theme="wallpaper" on:click={() => setTheme('wallpaper')}>
+                    <div class="theme-dropdown-item-left">
+                        <span>Material Theme</span>
+                    </div>
+                    <HugeIcon name="tick-01" class="accent-check" />
+                </div>
             </div>
         </div>
         <div id="pureLightModeOptions" style="display:{selectedTheme==='system'||selectedTheme==='light' ? 'flex' : 'none'};flex-direction:row;flex-wrap:nowrap;gap:12px;justify-content:space-between;align-items:center;border-top:1px solid var(--color-border-light);padding-top:8px;margin-top:4px;width:100%;">
@@ -1174,12 +1260,24 @@
             <div class="accent-color-selector" id="accentColorSelector" style="flex-shrink: 0;"
                 on:click={() => { accentDropdownOpen = !accentDropdownOpen; }}>
                 <span class="accent-dot" id="currentAccentDot"
-                    style="background-color: var(--color-primary);"></span>
+                    title={selectedAccent === 'custom' ? 'Click to pick custom color' : ''}
+                    on:click={(e) => { if (selectedAccent === 'custom') { e.stopPropagation(); customColorInput?.click(); } }}
+                    style="background-color: var(--color-primary); {selectedAccent === 'custom' ? 'cursor: pointer;' : ''}"></span>
                 <span id="currentAccentText" style="font-size: 13px; font-weight: 500; margin-left: 4px;">
                     {accentColors.find(a => a.id === selectedAccent)?.name || 'Default'}
                 </span>
                 <HugeIcon name="arrow-down-01"  style="font-size: 11px; margin-left: 4px; color: #666;" />
             </div>
+
+            <input
+                type="color"
+                bind:this={customColorInput}
+                value={customAccentHex}
+                on:input={handleCustomAccentInput}
+                on:change={handleCustomAccentInput}
+                aria-label="Custom accent color picker"
+                style="position: fixed; top: 50%; left: 50%; opacity: 0; width: 1px; height: 1px; border: 0; padding: 0; pointer-events: none;"
+            />
 
             <!-- Accent Dropdown Menu -->
             <div id="accentDropdown" class="accent-dropdown" class:show={accentDropdownOpen}>
@@ -1187,7 +1285,9 @@
                     <div class="accent-dropdown-item" class:active={selectedAccent === accent.id} data-color={accent.id}
                         on:click={() => setAccent(accent.id)}>
                         <div class="accent-dropdown-item-left">
-                            {#if accent.color}
+                            {#if accent.isWheel}
+                                <span class="accent-dot accent-wheel-dot" style="background: conic-gradient(from 0deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30);"></span>
+                            {:else if accent.color}
                                 <span class="accent-dot" style="background-color: {accent.color};"></span>
                             {:else}
                                 <span style="margin-left: 28px;"></span>
@@ -1462,8 +1562,8 @@
         <span class="tab-text" class:active={settingsSubTab === 'preferences'} data-target="preferences"
             on:click={() => switchSettingsTab('preferences')}><b>Preferences</b></span>
         <span class="tab-text" class:active={settingsSubTab === 'about-app'} data-target="about-app"
-            on:click={() => { switchSettingsTab('about-app'); refreshDiagStats(); }}><b>About the App</b></span>
-        <div class="active-tab-indicator" id="activeTabIndicator"></div>
+            on:click={() => switchSettingsTab('about-app')}><b>About the App</b></span>
+        <div class="active-tab-indicator" id="activeTabIndicator" style="transform: translateX({settingsSubTab === 'about-app' ? 'calc(100% + 4px)' : '0'});"></div>
     </div>
 </div>
 
@@ -1847,19 +1947,45 @@
         id="checkUpdatesCard"
         role="button"
         tabindex="0"
-        style="cursor: var(--f-cursor-pointer); display: flex; align-items: center;"
-        on:click={() => checkAppUpdate(true)}
-        on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); checkAppUpdate(true); } }}
+        style="cursor: {(updateCheckResult || (isTauri && $desktopUpdateStore.available)) ? 'default' : 'var(--f-cursor-pointer)'}; display: flex; align-items: center;"
+        on:click={() => { if (!(updateCheckResult || (isTauri && $desktopUpdateStore.available)) && !checkingAppUpdate) checkAppUpdate(true); }}
+        on:keydown={(e) => { if (!(updateCheckResult || (isTauri && $desktopUpdateStore.available)) && !checkingAppUpdate && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); checkAppUpdate(true); } }}
     >
         <div class="toggle-container" style="justify-content: space-between; align-items: center; width: 100%; margin: 0;">
             <div class="card-title-row" style="display: flex; align-items: center; gap: 10px;">
                 <div style="display: flex; align-items: center; justify-content: center; height: 18px; width: 18px; flex-shrink: 0;">
                     <HugeiconsIcon icon={UploadCircle01Icon} size={18} style="color: var(--color-primary, #ff8200); display: block;" />
                 </div>
-                <div class="paper-mode-title" style="margin: 0; line-height: 1; display: flex; align-items: center;">Check for Updates</div>
+                <div class="paper-mode-title" style="margin: 0; line-height: 1; display: flex; align-items: center;">{(updateCheckResult || (isTauri && $desktopUpdateStore.available)) ? 'Update available' : 'Check for Updates'}</div>
             </div>
             {#if checkingAppUpdate}
                 <span style="font-size: 12.5px; color: var(--color-primary, #ff8200); font-weight: 600; font-family: 'OpenRunde', 'Open Runde', sans-serif;">Checking…</span>
+            {:else if updateCheckResult || (isTauri && $desktopUpdateStore.available)}
+                <div style="display: flex; align-items: center; gap: 14px; flex-shrink: 0;">
+                    <button
+                        type="button"
+                        on:click={handleSettingsDownload}
+                        disabled={isTauri && ($desktopUpdateStore.status === 'downloading' || $desktopUpdateStore.status === 'installing')}
+                        style="background: none; border: none; padding: 0; font-size: 13px; font-weight: 600; font-family: 'OpenRunde', 'Open Runde', sans-serif; color: var(--color-primary, #ff8200); cursor: pointer;"
+                    >
+                        {#if isTauri && $desktopUpdateStore.status === 'downloading'}
+                            Downloading {$desktopUpdateStore.progress}%
+                        {:else if isTauri && $desktopUpdateStore.status === 'ready'}
+                            Install
+                        {:else if isTauri && $desktopUpdateStore.status === 'installing'}
+                            Installing…
+                        {:else}
+                            Download
+                        {/if}
+                    </button>
+                    <button
+                        type="button"
+                        on:click={handleSettingsViewDetails}
+                        style="background: none; border: none; padding: 0; font-size: 13px; font-weight: 600; font-family: 'OpenRunde', 'Open Runde', sans-serif; color: var(--color-text-secondary, #666); cursor: pointer;"
+                    >
+                        View Details
+                    </button>
+                </div>
             {/if}
         </div>
     </div>
@@ -1930,16 +2056,25 @@
 </div>
 
 {#if isTauri}
-<div class="card-layout" id="desktopDiagnosticsCard">
-    <h3 class="settings-card-heading">Desktop Diagnostics</h3>
-    <p class="settings-card-sub">
-        Captured {diagStats.consoleCount} console events and {diagStats.networkCount} network requests in memory.
-    </p>
-    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;">
-        <button type="button" class="site-button" on:click={() => exportDesktopDiagnostics('har')}>Export Network HAR (.har)</button>
-        <button type="button" class="site-button" on:click={() => exportDesktopDiagnostics('log')}>Export Console (.log)</button>
-        <button type="button" class="site-button" on:click={refreshDiagStats}>Refresh</button>
-        <button type="button" class="site-button" on:click={() => { clearDiagnostics(); refreshDiagStats(); }}>Clear</button>
+<div
+    class="card-layout"
+    id="openLogsFolderCard"
+    role="button"
+    tabindex="0"
+    style="cursor: var(--f-cursor-pointer); display: flex; flex-direction: column; align-items: stretch;"
+    on:click={openDesktopLogsFolder}
+    on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDesktopLogsFolder(); } }}
+>
+    <div class="toggle-container" style="justify-content: space-between; align-items: center; width: 100%; margin: 0;">
+        <div class="card-title-row" style="display: flex; align-items: center; gap: 10px;">
+            <div style="display: flex; align-items: center; justify-content: center; height: 18px; width: 18px; flex-shrink: 0;">
+                <HugeiconsIcon icon={Folder01Icon} size={18} style="color: var(--color-primary, #ff8200); display: block;" />
+            </div>
+            <div class="paper-mode-title" style="margin: 0; line-height: 1; display: flex; align-items: center;">Open Logs Folder</div>
+        </div>
+    </div>
+    <div class="paper-mode-description" style="margin: 6px 0 0 28px; font-size: 12.5px; opacity: 0.72;">
+        Console and daily network logs are saved automatically for debugging and helping fix issues.
     </div>
 </div>
 {/if}

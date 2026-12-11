@@ -152,7 +152,11 @@ export const notificationsStore = writable({
 // hides it again once the update starts/finishes. App-only, never on web.
 export const desktopUpdateStore = writable({
     available: false,
-    version: ''
+    version: '',
+    downloadUrl: '',
+    status: 'idle', // 'idle' | 'downloading' | 'ready' | 'installing'
+    progress: 0,
+    error: ''
 });
 
 // Search Results Modal Store (parent: #searchResultsModal)

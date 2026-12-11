@@ -2,27 +2,19 @@
     import { activeModalStore, themeStore } from '$lib/stores.js';
     import HugeIcon from "./HugeIcon.svelte";
     import { isTauri } from '$lib/config/api.js';
-    import { getDiagnosticsStats, saveDiagnosticsFile, clearDiagnostics } from '$lib/utils/desktopLogger.js';
+    import { openLogsFolder } from '$lib/utils/desktopLogger.js';
 
     export let embedded = false;
 
     let selectedTheme = 'dark';
-    let diagStats = { consoleCount: 0, networkCount: 0 };
     $: if ($themeStore && selectedTheme !== $themeStore) selectedTheme = $themeStore;
-    $: if ($activeModalStore === 'settings' || embedded) {
-        diagStats = getDiagnosticsStats();
-    }
 
-    async function exportDiagnostics(kind) {
+    async function handleOpenLogsFolder() {
         try {
-            const saved = await saveDiagnosticsFile(kind);
-            diagStats = getDiagnosticsStats();
-            if (typeof window !== 'undefined' && window.materioAlert) {
-                await window.materioAlert(`Saved diagnostics to ${saved}`, { title: 'Diagnostics Exported', type: 'success' });
-            }
+            await openLogsFolder();
         } catch (err) {
             if (typeof window !== 'undefined' && window.materioAlert) {
-                await window.materioAlert(err?.message || 'Failed to export diagnostics', { title: 'Export Failed', type: 'error' });
+                await window.materioAlert(err?.message || 'Failed to open logs folder', { title: 'Open Logs Failed', type: 'error' });
             }
         }
     }
@@ -94,15 +86,12 @@
 
         {#if isTauri}
             <div class="shortcuts-divider" style="height: 1px; background: rgba(255,255,255,0.1); margin: 1.5rem 0;"></div>
-            <div class="shortcuts-category" style="font-weight: 600; font-size: 1.1rem; margin-bottom: 6px;">Desktop Diagnostics</div>
-            <p style="font-size: 0.9rem; opacity: 0.7; margin-bottom: 12px;">
-                Captured {diagStats.consoleCount} console events and {diagStats.networkCount} network requests.
+            <button type="button" class="site-button" on:click={handleOpenLogsFolder} style="display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px;">
+                <HugeIcon name="folder-01" /> Open Logs Folder
+            </button>
+            <p style="font-size: 0.85rem; opacity: 0.7; margin-top: 8px;">
+                Console and daily network logs are saved automatically for debugging and helping fix issues.
             </p>
-            <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                <button type="button" class="site-button" on:click={() => exportDiagnostics('har')}>Export Network HAR (.har)</button>
-                <button type="button" class="site-button" on:click={() => exportDiagnostics('log')}>Export Console (.log)</button>
-                <button type="button" class="site-button promo-secondary-btn" on:click={() => { clearDiagnostics(); diagStats = getDiagnosticsStats(); }}>Clear</button>
-            </div>
         {/if}
     </div>
 {:else if $activeModalStore === 'settings'}
@@ -136,15 +125,12 @@
 
                     {#if isTauri}
                         <div class="shortcuts-divider"></div>
-                        <div class="shortcuts-category">Desktop Diagnostics</div>
-                        <p style="font-size: 0.85rem; opacity: 0.7; margin-bottom: 8px;">
-                            Captured {diagStats.consoleCount} console events and {diagStats.networkCount} network requests.
+                        <button type="button" class="site-button" on:click={handleOpenLogsFolder} style="display: inline-flex; align-items: center; gap: 8px;">
+                            <HugeIcon name="folder-01" /> Open Logs Folder
+                        </button>
+                        <p style="font-size: 0.85rem; opacity: 0.7; margin-top: 6px;">
+                            Console and daily network logs are saved automatically for debugging and helping fix issues.
                         </p>
-                        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                            <button type="button" class="site-button" on:click={() => exportDiagnostics('har')}>Export Network HAR (.har)</button>
-                            <button type="button" class="site-button" on:click={() => exportDiagnostics('log')}>Export Console (.log)</button>
-                            <button type="button" class="site-button promo-secondary-btn" on:click={() => { clearDiagnostics(); diagStats = getDiagnosticsStats(); }}>Clear</button>
-                        </div>
                     {/if}
                 </div>
             </div>

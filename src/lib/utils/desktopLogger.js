@@ -5,6 +5,102 @@ const MAX_NETWORK_ENTRIES = 300;
 const consoleLogs = [];
 const networkEntries = [];
 
+let pendingConsoleLines = [];
+let consoleFlushTimer = null;
+let harFlushTimer = null;
+let harSessionDate = '';
+let harSessionFile = '';
+let harDailyEntries = [];
+
+function getLocalDateStamp(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getTimeStampForFile(d = new Date()) {
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}-${mm}-${ss}`;
+}
+
+function canInvokeTauri() {
+  return typeof window !== 'undefined' && isTauri && Boolean(window.__TAURI__?.core?.invoke);
+}
+
+function flushConsoleToDisk() {
+  if (consoleFlushTimer) {
+    clearTimeout(consoleFlushTimer);
+    consoleFlushTimer = null;
+  }
+  if (!canInvokeTauri() || pendingConsoleLines.length === 0) return;
+  const lines = pendingConsoleLines.join('\n') + '\n';
+  pendingConsoleLines = [];
+  window.__TAURI__.core.invoke('append_console_logs', { lines }).catch(() => {});
+}
+
+function queueConsoleLine(ts, level, message) {
+  if (!canInvokeTauri()) return;
+  pendingConsoleLines.push(`[${ts}] [${level}] ${message}`);
+  if (pendingConsoleLines.length >= 25) {
+    flushConsoleToDisk();
+    return;
+  }
+  if (!consoleFlushTimer) {
+    consoleFlushTimer = setTimeout(flushConsoleToDisk, 300);
+  }
+}
+
+function flushHarToDisk() {
+  if (harFlushTimer) {
+    clearTimeout(harFlushTimer);
+    harFlushTimer = null;
+  }
+  if (!canInvokeTauri() || harDailyEntries.length === 0 || !harSessionDate || !harSessionFile) return;
+  const content = JSON.stringify(
+    {
+      log: {
+        version: '1.2',
+        creator: {
+          name: 'Materio Desktop Diagnostics',
+          version: '2.1.200'
+        },
+        pages: [],
+        entries: harDailyEntries
+      }
+    },
+    null,
+    2
+  );
+  window.__TAURI__.core
+    .invoke('write_daily_har', {
+      dateFolder: harSessionDate,
+      fileName: harSessionFile,
+      content
+    })
+    .catch(() => {});
+}
+
+function queueHarEntry(entry) {
+  if (!canInvokeTauri()) return;
+  const now = new Date();
+  const today = getLocalDateStamp(now);
+  if (harSessionDate !== today || !harSessionFile) {
+    harSessionDate = today;
+    harSessionFile = `materio-network-${getTimeStampForFile(now)}.har`;
+    harDailyEntries = [];
+  }
+  harDailyEntries.push(entry);
+  if (harDailyEntries.length > MAX_NETWORK_ENTRIES) {
+    harDailyEntries.shift();
+  }
+  if (!harFlushTimer) {
+    harFlushTimer = setTimeout(flushHarToDisk, 800);
+  }
+}
+
 function formatArgs(args) {
   return args
     .map((a) => {
@@ -58,37 +154,40 @@ export function initDesktopLogger() {
     if (!orig) continue;
     console[level] = (...args) => {
       try {
-        consoleLogs.push({
-          ts: new Date().toISOString(),
-          level: level.toUpperCase(),
-          message: formatArgs(args).slice(0, 4000)
-        });
+        const ts = new Date().toISOString();
+        const lvl = level.toUpperCase();
+        const message = formatArgs(args).slice(0, 4000);
+        consoleLogs.push({ ts, level: lvl, message });
         if (consoleLogs.length > MAX_CONSOLE_LOGS) {
           consoleLogs.shift();
         }
+        queueConsoleLine(ts, lvl, message);
       } catch {}
       return orig(...args);
     };
   }
 
   window.addEventListener('error', (ev) => {
-    consoleLogs.push({
-      ts: new Date().toISOString(),
-      level: 'UNCAUGHT_ERROR',
-      message: `${ev.message || 'Unknown error'} (${ev.filename || ''}:${ev.lineno || 0}:${ev.colno || 0})`
-    });
+    const ts = new Date().toISOString();
+    const message = `${ev.message || 'Unknown error'} (${ev.filename || ''}:${ev.lineno || 0}:${ev.colno || 0})`;
+    consoleLogs.push({ ts, level: 'UNCAUGHT_ERROR', message });
     if (consoleLogs.length > MAX_CONSOLE_LOGS) consoleLogs.shift();
+    queueConsoleLine(ts, 'UNCAUGHT_ERROR', message);
   });
 
   window.addEventListener('unhandledrejection', (ev) => {
     const reason = ev?.reason;
     const msg = reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
-    consoleLogs.push({
-      ts: new Date().toISOString(),
-      level: 'UNHANDLED_REJECTION',
-      message: msg.slice(0, 4000)
-    });
+    const ts = new Date().toISOString();
+    const message = msg.slice(0, 4000);
+    consoleLogs.push({ ts, level: 'UNHANDLED_REJECTION', message });
     if (consoleLogs.length > MAX_CONSOLE_LOGS) consoleLogs.shift();
+    queueConsoleLine(ts, 'UNHANDLED_REJECTION', message);
+  });
+
+  window.addEventListener('pagehide', () => {
+    flushConsoleToDisk();
+    flushHarToDisk();
   });
 }
 
@@ -154,6 +253,7 @@ export function recordNetworkEntry({
     if (networkEntries.length > MAX_NETWORK_ENTRIES) {
       networkEntries.shift();
     }
+    queueHarEntry(entry);
   } catch {}
 }
 
@@ -186,6 +286,15 @@ export function exportHarJson() {
 export function clearDiagnostics() {
   consoleLogs.length = 0;
   networkEntries.length = 0;
+}
+
+export async function openLogsFolder() {
+  flushConsoleToDisk();
+  flushHarToDisk();
+  if (canInvokeTauri()) {
+    return await window.__TAURI__.core.invoke('open_logs_folder');
+  }
+  throw new Error('Logs folder is only available in the desktop app.');
 }
 
 export async function saveDiagnosticsFile(kind) {

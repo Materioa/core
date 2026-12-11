@@ -153,14 +153,14 @@
 
 body.dark-mode,
 html.dark-mode body {
-  --bg: #121212;
-  --text: #eeeeee;
+  --bg: var(--color-bg-body, #121212);
+  --text: var(--color-text-primary, #eeeeee);
   --link: #3ea6ff;
-  --card-bg: #1e1e1e;
-  --border: #333;
-  --foot: #121212;
-  background: #121212;
-  color: #eeeeee;
+  --card-bg: var(--color-bg-card, #1e1e1e);
+  --border: var(--color-border-light, #333);
+  --foot: var(--color-bg-body, #121212);
+  background: var(--color-bg-body, #121212);
+  color: var(--color-text-primary, #eeeeee);
 }
 
 body {
@@ -888,22 +888,22 @@ body.dark-mode .promo-modal-overlay {
 }
 
 body.dark-mode .promo-modal {
-    background: #1e1e1e;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--color-bg-card, #1e1e1e);
+    border: 1px solid var(--color-border-light, rgba(255, 255, 255, 0.08));
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
     corner-shape: squircle;
 }
 
 body.dark-mode .promo-image {
-    background: #2a2a2a;
+    background: var(--color-bg-card-alt, #2a2a2a);
 }
 
 body.dark-mode .promo-modal h2 {
-    color: #ffffff;
+    color: var(--color-text-primary, #ffffff);
 }
 
 body.dark-mode .promo-modal p {
-    color: #cccccc;
+    color: var(--color-text-secondary, #cccccc);
 }
 
 body.dark-mode .promo-primary-btn {
@@ -917,41 +917,41 @@ body.dark-mode .promo-primary-btn:hover {
 
 body.dark-mode .promo-secondary-btn {
     background: transparent;
-    border: 1px solid #555;
-    color: #cccccc;
+    border: 1px solid var(--color-border-medium, #555);
+    color: var(--color-text-secondary, #cccccc);
 }
 
 body.dark-mode .promo-secondary-btn:hover {
-    background-color: #333;
-    border-color: #777;
-    color: #ffffff;
+    background-color: var(--color-primary-light, rgba(255, 255, 255, 0.08));
+    border-color: var(--color-primary, #777);
+    color: var(--color-text-primary, #ffffff);
 }
 
 body.dark-mode .promo-disclaimer {
-    color: #999;
+    color: var(--color-text-muted, #999);
 }
 
 body.dark-mode .promo-disclaimer a {
-    color: #ccc;
+    color: var(--color-text-secondary, #ccc);
 }
 
 body.dark-mode .promo-disclaimer a:hover {
-    color: #ff6600;
+    color: var(--color-primary, #ff6600);
 }
 
 body.dark-mode .promo-checkbox-text {
-    color: #ccc;
+    color: var(--color-text-secondary, #ccc);
 }
 
 body.dark-mode .promo-close-btn {
-    color: #ccc;
-    background: rgba(34, 34, 34, 0.9);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--color-text-secondary, #ccc);
+    background: var(--color-bg-card-alt, rgba(34, 34, 34, 0.9));
+    border: 1px solid var(--color-border-light, rgba(255, 255, 255, 0.1));
 }
 
 body.dark-mode .promo-close-btn:hover {
     color: #ff4444;
-    background: rgba(34, 34, 34, 1);
+    background: var(--color-bg-card, rgba(34, 34, 34, 1));
 }
 
 /* Dark mode mobile handle bar */
@@ -1198,6 +1198,13 @@ body.coffee-dark-mode .promo-close-btn:hover {
         background-color: rgba(255, 132, 0, 0.1);
         transform: scale(0.95);
     }
+}
+
+/* Wallpaper Mood (Material You) sets CSS custom properties on :root via ThemeManager.
+   Keep .content transparent so #home.active::before wallpaper remains visible. */
+body.wallpaper-mode {
+    background-color: var(--color-bg-body);
+    color: var(--color-text-primary);
 }
 
 

@@ -1,6 +1,6 @@
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -169,6 +169,316 @@ fn get_mcp_status(state: State<'_, McpServerState>) -> Result<bool, String> {
     Ok(false)
 }
 
+#[cfg(target_os = "windows")]
+fn probe_remote_content_length(url: &str) -> Option<u64> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    let out = Command::new("curl.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-sIL", "--connect-timeout", "8", "--max-time", "12", url])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut last_len: Option<u64> = None;
+    for line in text.lines() {
+        let lower = line.trim().to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("content-length:") {
+            if let Ok(v) = rest.trim().parse::<u64>() {
+                if v > 0 {
+                    last_len = Some(v);
+                }
+            }
+        }
+    }
+    last_len
+}
+
+#[cfg(target_os = "windows")]
+fn download_ota_installer_blocking(
+    app: &AppHandle,
+    download_url: Option<String>,
+    expected_version: Option<String>,
+) -> Result<std::path::PathBuf, String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    let url = download_url.unwrap_or_else(|| {
+        "https://getmaterio.app/api/download/windows".to_string()
+    });
+
+    if let Some(expected) = expected_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let norm = expected.trim_start_matches(['v', 'V']);
+        let with_v = format!("v{}", norm);
+        if !(url.contains(norm) || url.contains(&with_v)) {
+            return Err(format!(
+                "Update URL does not match expected version {}: {}",
+                expected, url
+            ));
+        }
+    }
+
+    let temp_dir = std::env::temp_dir();
+    let target_installer = temp_dir.join("Materio-Update-Setup.exe");
+    let target_installer_str = target_installer.to_string_lossy().to_string();
+
+    let _ = std::fs::remove_file(&target_installer);
+    log::info!("Downloading update from: {} to: {}", url, target_installer_str);
+
+    let total_bytes = probe_remote_content_length(&url).unwrap_or(90_000_000);
+    let _ = app.emit(
+        "update-download-progress",
+        serde_json::json!({ "percent": 0, "downloaded": 0, "total": total_bytes }),
+    );
+
+    let mut download_ok = false;
+    let mut curl_detail = String::new();
+    match Command::new("curl.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-fSL",
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            "600",
+            "--retry",
+            "2",
+            "--retry-delay",
+            "3",
+            &url,
+            "-o",
+            &target_installer_str,
+        ])
+        .spawn()
+    {
+        Ok(mut child) => {
+            let mut last_pct: u64 = 0;
+            loop {
+                if let Ok(meta) = std::fs::metadata(&target_installer) {
+                    let downloaded = meta.len();
+                    let pct = ((downloaded.saturating_mul(99)) / total_bytes.max(1)).min(99);
+                    if pct != last_pct {
+                        last_pct = pct;
+                        let _ = app.emit(
+                            "update-download-progress",
+                            serde_json::json!({
+                                "percent": pct,
+                                "downloaded": downloaded,
+                                "total": total_bytes
+                            }),
+                        );
+                    }
+                }
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        if status.success() && target_installer.exists() {
+                            download_ok = true;
+                        } else {
+                            curl_detail = format!(
+                                "curl exit {:?}{}",
+                                status.code(),
+                                target_installer
+                                    .metadata()
+                                    .map(|m| format!(" ({} bytes written)", m.len()))
+                                    .unwrap_or_default()
+                            );
+                        }
+                        break;
+                    }
+                    Ok(None) => {
+                        std::thread::sleep(std::time::Duration::from_millis(180));
+                    }
+                    Err(e) => {
+                        curl_detail = format!("curl wait error: {}", e);
+                        break;
+                    }
+                }
+            }
+        }
+        Err(_) => {
+            curl_detail = "curl could not be started".to_string();
+        }
+    }
+
+    if !download_ok {
+        let ps_script = format!(
+            "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $wc = New-Object System.Net.WebClient; $wc.DownloadFile('{}', '{}')",
+            url.replace('\'', "''"), target_installer_str.replace('\'', "''")
+        );
+        let ps_res = Command::new("powershell")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+            .status();
+        if let Ok(status) = ps_res {
+            if status.success() && target_installer.exists() {
+                download_ok = true;
+            } else {
+                let detail = format!("powershell exit {:?}", status.code());
+                curl_detail = if curl_detail.is_empty() {
+                    detail
+                } else {
+                    format!("{}; {}", curl_detail, detail)
+                };
+            }
+        } else {
+            let detail = "powershell could not be started".to_string();
+            curl_detail = if curl_detail.is_empty() {
+                detail
+            } else {
+                format!("{}; {}", curl_detail, detail)
+            };
+        }
+    }
+
+    if !download_ok {
+        return Err(format!(
+            "Failed to download the installer from {} ({})",
+            url, curl_detail
+        ));
+    }
+
+    const MIN_INSTALLER_BYTES: u64 = 20_000_000;
+    match std::fs::metadata(&target_installer) {
+        Ok(meta) if meta.len() >= MIN_INSTALLER_BYTES => {
+            log::info!("Update installer verified: {} bytes", meta.len());
+            let _ = app.emit(
+                "update-download-progress",
+                serde_json::json!({
+                    "percent": 100,
+                    "downloaded": meta.len(),
+                    "total": meta.len()
+                }),
+            );
+            Ok(target_installer)
+        }
+        other => {
+            let _ = std::fs::remove_file(&target_installer);
+            Err(format!(
+                "Downloaded installer looks invalid ({}).",
+                match other {
+                    Ok(meta) => format!("only {} bytes", meta.len()),
+                    Err(e) => format!("unreadable: {}", e),
+                }
+            ))
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn launch_ota_installer(app: &AppHandle, target_installer: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const MIN_INSTALLER_BYTES: u64 = 20_000_000;
+    match std::fs::metadata(target_installer) {
+        Ok(meta) if meta.len() >= MIN_INSTALLER_BYTES => {}
+        _ => {
+            return Err("Downloaded update installer not found. Please download again.".to_string());
+        }
+    }
+
+    let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let current_exe_str = current_exe.to_string_lossy().to_string();
+    let current_pid = std::process::id();
+    let temp_dir = std::env::temp_dir();
+    let target_installer_str = target_installer.to_string_lossy().to_string();
+    let updater_bat = temp_dir.join("materio-update-runner.bat");
+    let updater_bat_str = updater_bat.to_string_lossy().to_string();
+
+    log::info!("Update downloaded. Writing updater script and exiting app for update...");
+
+    let bat_content = format!(
+        "@echo off\r\n\
+        :wait_loop\r\n\
+        tasklist /fi \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\n\
+        if not errorlevel 1 (\r\n\
+            timeout /t 1 /nobreak >nul\r\n\
+            goto wait_loop\r\n\
+        )\r\n\
+        timeout /t 2 /nobreak >nul\r\n\
+        start /wait \"\" \"{installer}\" /S\r\n\
+        timeout /t 2 /nobreak >nul\r\n\
+        if exist \"{exe}\" (\r\n\
+            start \"\" \"{exe}\"\r\n\
+        ) else if exist \"%LOCALAPPDATA%\\Programs\\Materio\\Materio.exe\" (\r\n\
+            start \"\" \"%LOCALAPPDATA%\\Programs\\Materio\\Materio.exe\"\r\n\
+        ) else if exist \"%ProgramFiles%\\Materio\\Materio.exe\" (\r\n\
+            start \"\" \"%ProgramFiles%\\Materio\\Materio.exe\"\r\n\
+        )\r\n\
+        :cleanup_loop\r\n\
+        del /f /q \"{installer}\" >nul 2>&1\r\n\
+        if exist \"{installer}\" (\r\n\
+            timeout /t 2 /nobreak >nul\r\n\
+            goto cleanup_loop\r\n\
+        )\r\n\
+        (goto) 2>nul & del \"%~f0\" 2>nul & exit\r\n",
+        pid = current_pid,
+        installer = target_installer_str,
+        exe = current_exe_str
+    );
+
+    if let Err(e) = std::fs::write(&updater_bat, bat_content) {
+        return Err(format!("Failed to write updater script: {}", e));
+    }
+
+    let _ = Command::new("cmd.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["/C", "start", "", "/B", &updater_bat_str])
+        .spawn();
+
+    if let Some(state) = app.try_state::<McpServerState>() {
+        if let Ok(mut lock) = state.process.lock() {
+            if let Some(mut child) = lock.take() {
+                let _ = child.kill();
+            }
+        }
+    }
+
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    std::process::exit(0);
+}
+
+#[tauri::command]
+async fn download_update_installer(
+    app: AppHandle,
+    download_url: Option<String>,
+    expected_version: Option<String>,
+) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let app_clone = app.clone();
+        let path = tauri::async_runtime::spawn_blocking(move || {
+            download_ota_installer_blocking(&app_clone, download_url, expected_version)
+        })
+        .await
+        .map_err(|e| format!("Download task failed: {}", e))??;
+        Ok(path.to_string_lossy().to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, download_url, expected_version);
+        Err("In-app download is currently supported on Windows".to_string())
+    }
+}
+
+#[tauri::command]
+async fn run_downloaded_update_and_restart(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let target_installer = std::env::temp_dir().join("Materio-Update-Setup.exe");
+        launch_ota_installer(&app, &target_installer)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        Err("In-app restart is currently supported on Windows".to_string())
+    }
+}
+
 #[tauri::command]
 async fn install_update_and_restart(
     app: AppHandle,
@@ -177,231 +487,17 @@ async fn install_update_and_restart(
 ) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        use std::process::Command;
-        use std::os::windows::process::CommandExt;
-
-        let url = download_url.unwrap_or_else(|| {
-            "https://getmaterio.app/api/download/windows".to_string()
-        });
-
-        // Guard against stale/wrong payloads (a cached "latest" response
-        // would otherwise silently DOWNGRADE the app): the download URL
-        // must name the expected release.
-        if let Some(expected) = expected_version
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            let norm = expected.trim_start_matches(['v', 'V']);
-            let with_v = format!("v{}", norm);
-            if !(url.contains(norm) || url.contains(&with_v)) {
-                return Err(format!(
-                    "Update URL does not match expected version {}: {}",
-                    expected, url
-                ));
-            }
-        }
-
-        let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let current_exe_str = current_exe.to_string_lossy().to_string();
-        let current_pid = std::process::id();
-
-        let temp_dir = std::env::temp_dir();
-        let target_installer = temp_dir.join("Materio-Update-Setup.exe");
-        let target_installer_str = target_installer.to_string_lossy().to_string();
-        let updater_bat = temp_dir.join("materio-update-runner.bat");
-        let updater_bat_str = updater_bat.to_string_lossy().to_string();
-
-        // Drop any leftover installer from a previous run so a failed
-        // download can never install a stale binary (downgrade).
-        let _ = std::fs::remove_file(&target_installer);
-
-        log::info!("Downloading update from: {} to: {}", url, target_installer_str);
-
-        // Try downloading via curl.exe (built-in on Windows 10/11).
-        // BOUNDED: --connect-timeout / --max-time stop this hanging for
-        // minutes on an unreachable host. Previously there was no time limit
-        // at all, so a blocked/slow GitHub asset produced a multi-minute
-        // freeze with no output before finally giving up.
-        let mut download_ok = false;
-        let mut curl_detail = String::new();
-        let curl_res = Command::new("curl.exe")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(&[
-                "-fSL",
-                "--connect-timeout",
-                "20",
-                "--max-time",
-                "600",
-                "--retry",
-                "2",
-                "--retry-delay",
-                "3",
-                &url,
-                "-o",
-                &target_installer_str,
-            ])
-            .status();
-
-        if let Ok(status) = curl_res {
-            if status.success() && target_installer.exists() {
-                download_ok = true;
-            } else {
-                curl_detail = format!(
-                    "curl exit {:?}{}",
-                    status.code(),
-                    target_installer
-                        .metadata()
-                        .map(|m| format!(" ({} bytes written)", m.len()))
-                        .unwrap_or_default()
-                );
-            }
-        } else {
-            curl_detail = "curl could not be started".to_string();
-        }
-
-        // Fallback to powershell if curl failed
-        if !download_ok {
-            let ps_script = format!(
-                "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $wc = New-Object System.Net.WebClient; $wc.DownloadFile('{}', '{}')",
-                url.replace('\'', "''"), target_installer_str.replace('\'', "''")
-            );
-            let ps_res = Command::new("powershell")
-                .creation_flags(CREATE_NO_WINDOW)
-                .args(&["-NoProfile", "-NonInteractive", "-Command", &ps_script])
-                .status();
-            if let Ok(status) = ps_res {
-                if status.success() && target_installer.exists() {
-                    download_ok = true;
-                } else {
-                    let detail = format!("powershell exit {:?}", status.code());
-                    curl_detail = if curl_detail.is_empty() {
-                        detail
-                    } else {
-                        format!("{}; {}", curl_detail, detail)
-                    };
-                }
-            } else {
-                let detail = "powershell could not be started".to_string();
-                curl_detail = if curl_detail.is_empty() {
-                    detail
-                } else {
-                    format!("{}; {}", curl_detail, detail)
-                };
-            }
-        }
-
-        if !download_ok {
-            // Report WHY, not just that it failed. This string is surfaced in
-            // the app UI, so include the download URL for diagnosis.
-            return Err(format!(
-                "Failed to download the installer from {} ({})",
-                url, curl_detail
-            ));
-        }
-
-        // Sanity: the real NSIS setup is ~80MB. Anything drastically
-        // smaller is an error page / truncated file — installing it would
-        // silently fail and leave (or revert) the app version.
-        const MIN_INSTALLER_BYTES: u64 = 20_000_000;
-        match std::fs::metadata(&target_installer) {
-            Ok(meta) if meta.len() >= MIN_INSTALLER_BYTES => {
-                log::info!("Update installer verified: {} bytes", meta.len());
-            }
-            other => {
-                let _ = std::fs::remove_file(&target_installer);
-                return Err(format!(
-                    "Downloaded installer looks invalid ({}).",
-                    match other {
-                        Ok(meta) => format!("only {} bytes", meta.len()),
-                        Err(e) => format!("unreadable: {}", e),
-                    }
-                ));
-            }
-        }
-
-        log::info!("Update downloaded. Writing updater script and exiting app for update...");
-
-        // Batch script to:
-        // 1. Wait for current Materio process to exit completely
-        // 2. Run the NSIS installer silently (/S) to update files
-        // 3. Restart the newly installed Materio application
-        // 4. Clean up temporary installer
-        let bat_content = format!(
-            "@echo off\r\n\
-            :wait_loop\r\n\
-            tasklist /fi \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\n\
-            if not errorlevel 1 (\r\n\
-                timeout /t 1 /nobreak >nul\r\n\
-                goto wait_loop\r\n\
-            )\r\n\
-            timeout /t 2 /nobreak >nul\r\n\
-            start /wait \"\" \"{installer}\" /S\r\n\
-            timeout /t 2 /nobreak >nul\r\n\
-            if exist \"{exe}\" (\r\n\
-                start \"\" \"{exe}\"\r\n\
-            ) else if exist \"%LOCALAPPDATA%\\Programs\\Materio\\Materio.exe\" (\r\n\
-                start \"\" \"%LOCALAPPDATA%\\Programs\\Materio\\Materio.exe\"\r\n\
-            ) else if exist \"%ProgramFiles%\\Materio\\Materio.exe\" (\r\n\
-                start \"\" \"%ProgramFiles%\\Materio\\Materio.exe\"\r\n\
-            )\r\n\
-            rem Force-delete the downloaded installer. A plain del silently\r\n\
-            rem fails while the file is still locked, which is how a 78MB\r\n\
-            rem installer was left sitting in TEMP after a successful update.\r\n\
-            :cleanup_loop\r\n\
-            del /f /q \"{installer}\" >nul 2>&1\r\n\
-            if exist \"{installer}\" (\r\n\
-                timeout /t 2 /nobreak >nul\r\n\
-                goto cleanup_loop\r\n\
-            )\r\n\
-            (goto) 2>nul & del \"%~f0\" 2>nul & exit\r\n",
-            pid = current_pid,
-            installer = target_installer_str,
-            exe = current_exe_str
-        );
-
-        if let Err(e) = std::fs::write(&updater_bat, bat_content) {
-            return Err(format!("Failed to write updater script: {}", e));
-        }
-
-        // Launch the detached batch script
-        let _ = Command::new("cmd.exe")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(&["/C", "start", "", "/B", &updater_bat_str])
-            .spawn();
-
-        // Kill MCP child process if running so file locks are cleared
-        if let Some(state) = app.try_state::<McpServerState>() {
-            if let Ok(mut lock) = state.process.lock() {
-                if let Some(mut child) = lock.take() {
-                    let _ = child.kill();
-                }
-            }
-        }
-
-        // Hard-exit rather than app.exit(0).
-        //
-        // app.exit(0) requests a GRACEFUL shutdown, which must be serviced by
-        // the event loop — but this command blocks that loop for the entire
-        // download (Command::status() is synchronous), so the graceful exit
-        // never completed. The detached updater script was left polling
-        // `tasklist` for this PID forever: the app appeared frozen on
-        // "Updating and Restarting" and only installed once the user closed it
-        // manually. Evidence: the installer had fully downloaded (78MB, valid
-        // v2.1.90 PE) yet the app was still on the old build until closed by
-        // hand, and the installer was left behind because the script's `del`
-        // ran while the file was still locked.
-        //
-        // The installer script handles the actual replacement, so an abrupt
-        // exit is safe here. Give the detached script a moment to start first.
-        let _ = app;
-        std::thread::sleep(std::time::Duration::from_millis(400));
-        std::process::exit(0);
+        let app_clone = app.clone();
+        let target_installer = tauri::async_runtime::spawn_blocking(move || {
+            download_ota_installer_blocking(&app_clone, download_url, expected_version)
+        })
+        .await
+        .map_err(|e| format!("Download task failed: {}", e))??;
+        launch_ota_installer(&app, &target_installer)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = app;
-        let _ = download_url;
+        let _ = (app, download_url, expected_version);
         Err("In-app restart is currently supported on Windows".to_string())
     }
 }
@@ -787,6 +883,57 @@ fn read_cached_wallpaper(app: AppHandle, key: String) -> Result<Option<String>, 
 }
 
 #[tauri::command]
+fn append_console_logs(app: AppHandle, lines: String) -> Result<(), String> {
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let log_dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+    let path = log_dir.join("console.log");
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    f.write_all(lines.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn write_daily_har(
+    app: AppHandle,
+    date_folder: String,
+    file_name: String,
+    content: String,
+) -> Result<(), String> {
+    let safe_date: String = date_folder
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    let safe_file: String = file_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
+        .collect();
+    if safe_date.is_empty() || safe_file.is_empty() || !safe_file.ends_with(".har") {
+        return Err("Invalid HAR path".to_string());
+    }
+    let log_dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    let har_dir = log_dir.join("har").join(safe_date);
+    std::fs::create_dir_all(&har_dir).map_err(|e| e.to_string())?;
+    let har_path = har_dir.join(safe_file);
+    std::fs::write(&har_path, content.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn open_logs_folder(app: AppHandle) -> Result<(), String> {
+    let log_dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+    open::that(&log_dir).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn save_debug_file(app: AppHandle, default_name: String, content: String) -> Result<String, String> {
     let picked = rfd::FileDialog::new()
         .set_file_name(&default_name)
@@ -812,6 +959,8 @@ pub fn run() {
             start_mcp_server,
             stop_mcp_server,
             get_mcp_status,
+            download_update_installer,
+            run_downloaded_update_and_restart,
             install_update_and_restart,
             app_window_minimize,
             app_window_toggle_maximize,
@@ -823,7 +972,10 @@ pub fn run() {
             save_pdf_file,
             save_cached_wallpaper,
             read_cached_wallpaper,
-            save_debug_file
+            save_debug_file,
+            append_console_logs,
+            write_daily_har,
+            open_logs_folder
         ])
         // Second launches (e.g. materio:// taps from the browser while the
         // app runs) focus the existing window and forward the URL instead

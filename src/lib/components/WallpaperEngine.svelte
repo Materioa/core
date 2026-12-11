@@ -30,6 +30,12 @@
         const homeElem = document.getElementById('home');
         if (homeElem) homeElem.style.setProperty('--bg-img', value);
         document.documentElement.style.setProperty('--bg-img', value);
+        const m = String(value || '').match(/url\(['"]?(.*?)['"]?\)/);
+        const url = m ? m[1] : '';
+        if (url && url !== 'none') {
+            window.__materioCurrentWallpaperUrl = url;
+            window.dispatchEvent(new CustomEvent('materioWallpaperImageUpdated', { detail: { url } }));
+        }
     }
 
     function checkWallpaperEnabled() {

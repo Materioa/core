@@ -4,7 +4,7 @@
     import HugeIcon from '$lib/components/HugeIcon.svelte';
     import { isTauri, isCapacitor } from '$lib/config/api.js';
 
-    import { pushState } from '$app/navigation';
+    import { pushState, goto } from '$app/navigation';
 
     const validTabs = ['home', 'notifications', 'leaderboard', 'notebooks', 'downloads', 'settings'];
 
@@ -62,15 +62,7 @@
 
     function openUpdateCard(e) {
         if (e && e.preventDefault) e.preventDefault();
-        try {
-            if (typeof window !== 'undefined' && typeof window.__materioShowUpdateNudge === 'function') {
-                window.__materioShowUpdateNudge();
-            } else if (typeof window !== 'undefined' && typeof window.__materioCheckUpdateModal === 'function') {
-                window.__materioCheckUpdateModal();
-            }
-        } catch (err) {
-            console.error('Open update card failed:', err);
-        }
+        goto('/store/apps/details?id=com.materio.app&platform=windows');
     }
 
     import { getLoginUrl, getOverviewUrl } from '$lib/utils/app-urls.js';

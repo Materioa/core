@@ -71,12 +71,18 @@
 		</script>
 
 		<!-- Favicons & Touch Icon -->
-		<link rel="apple-touch-icon" href="/assets/img/icon.svg" />
-		<link rel="icon" href="/assets/img/favico.png" sizes="32x32" type="image/png" />
-		<link rel="icon" href="/assets/img/favicon.png" sizes="128x128" type="image/png" />
-		<link rel="icon" type="image/x-icon" href="/assets/img/favicon.svg" sizes="32x32" />
-		<link rel="icon" href="/assets/img/i16.svg" sizes="16x16" type="image/svg" />
-		<link rel="icon" href="/assets/img/favico.svg" sizes="128x128" type="image/svg" />
+		<link rel="apple-touch-icon" href="/assets/app-icons/default.png" />
+		<link rel="icon" href="/assets/app-icons/default.png" type="image/png" />
+		<script>
+			try {
+				var savedIcon = localStorage.getItem('materio_app_icon');
+				if (savedIcon === 'terracotta' || savedIcon === 'default') {
+					var iconUrl = '/assets/app-icons/' + savedIcon + '.png';
+					var links = document.querySelectorAll("link[rel*='icon']");
+					for (var i = 0; i < links.length; i++) links[i].href = iconUrl;
+				}
+			} catch (e) {}
+		</script>
 
 
 		<!-- Brand font preloads: Quadrant (headings) + OpenRunde Regular (body) are self-hosted -->
@@ -118,7 +124,7 @@
 				} catch (e) {}
 
 				var isAppOnRoot = (p === '/' && (isNative || skipLanding || window.__materioForceApp || window.__landingForceApp));
-				var isLanding = !isAppOnRoot && (p === '/' || p === '/pricing' || p.startsWith('/pricing/') || p === '/downloads' || p.startsWith('/downloads') || p === '/interviewer' || p.startsWith('/interviewer'));
+				var isLanding = !isAppOnRoot && (p === '/' || p === '/pricing' || p.startsWith('/pricing/') || p === '/downloads' || p.startsWith('/downloads') || p === '/market' || p.startsWith('/market/') || p === '/store' || p.startsWith('/store/') || p === '/interviewer' || p.startsWith('/interviewer'));
 
 				if (isLanding) {
 					var c = document.getElementById('app-main-css');

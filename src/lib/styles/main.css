@@ -3209,10 +3209,11 @@ body.dark-mode #buildId {
 
 .active-tab-indicator {
     position: absolute;
+    left: 0;
     background: var(--color-primary);
     border-radius: 36px;
     corner-shape: squircle;
-    transition: var(--transition-medium);
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
     z-index: 1;
     top: 0;
     height: 100%;
@@ -3248,7 +3249,7 @@ body.dark-mode .tab-text:hover {
 }
 
 body.dark-mode .tab-text.active {
-    color: var(--color-dark-text-primary);
+    color: #ffffff;
 }
 
 body.dark-mode .active-tab-indicator {
@@ -9064,18 +9065,21 @@ body.dark-mode .update-btn:hover i {
 .update-btn.has-update::after {
     content: "";
     position: absolute;
-    top: 55%;
+    top: 50%;
     left: 50%;
-    transform: translate(4px, -12px);
-    width: 8px;
-    height: 8px;
+    transform: translate(3px, -12px);
+    width: 9px;
+    height: 9px;
     background: var(--color-primary-alt);
+    border: 2px solid var(--color-bg-card, #fdfcf9);
     border-radius: var(--radius-circle);
-    /* Without an explicit stacking hint the ::after sits behind the <a>'s own
-       background/icon layer and the dot is invisible even though the button
-       clearly has the has-update class. */
+    box-sizing: border-box;
     z-index: 1;
     pointer-events: none;
+}
+
+body.dark-mode .update-btn.has-update::after {
+    border-color: var(--color-dark-bg-card, #1e1e1e);
 }
 
 /* Notification Badge Style */

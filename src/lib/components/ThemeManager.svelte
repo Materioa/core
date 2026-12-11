@@ -2,7 +2,17 @@
     import { onMount, onDestroy } from 'svelte';
     import { page } from '$app/stores';
     import { themeStore, actualThemeStore } from '$lib/stores.js';
-    import { initTheme, getCookie, setCookie, resolveActualMode } from '$lib/theme-engine.js';
+    import { initTheme, getCookie, setCookie, resolveActualMode, getCustomAccentHex } from '$lib/theme-engine.js';
+    import {
+        extractWallpaperPalette,
+        getCachedWallpaperPalette,
+        generateMaterialYouTokens,
+        applyWallpaperTokens,
+        clearWallpaperTokens,
+        hexToRgb,
+        rgbToHsl,
+        hslToHex
+    } from '$lib/utils/wallpaperTheme.js';
 
     // Immediately run theme initialization if in browser
     if (typeof document !== 'undefined') {
@@ -115,7 +125,7 @@
         const currentIcon = document.getElementById('currentThemeIcon');
 
         if (currentText) {
-            const labels = { system: 'System', light: 'Light', dark: 'Dark', coffee: 'Coffee', amoled: 'AMOLED' };
+            const labels = { system: 'System', light: 'Light', dark: 'Dark', coffee: 'Coffee', wallpaper: 'Material Theme', amoled: 'AMOLED' };
             currentText.textContent = labels[mode] || 'System';
         }
 
@@ -140,6 +150,14 @@
                     <path d="M18.2505 10.5H19.6403C21.4918 10.5 22.0421 10.7655 21.9975 12.0838C21.9237 14.2674 20.939 16.8047 17 17.5"></path>
                     <path d="M5.94627 20.6145C2.57185 18.02 2.07468 14.3401 2.00143 10.5001C1.96979 8.8413 2.45126 8.5 4.65919 8.5H15.3408C17.5487 8.5 18.0302 8.8413 17.9986 10.5001C17.9253 14.3401 17.4281 18.02 14.0537 20.6145C13.0934 21.3528 12.2831 21.5 10.9194 21.5H9.08064C7.71686 21.5 6.90658 21.3528 5.94627 20.6145Z"></path>
                     <path d="M11.3089 2.5C10.7622 2.83861 10.0012 4 10.0012 5.5M7.53971 4C7.53971 4 7 4.5 7 5.5M14.0012 4C13.7279 4.1693 13.5 5 13.5 5.5" stroke-linejoin="round"></path>
+                </svg>`;
+            } else if (mode === 'wallpaper') {
+                svgHtml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" color="currentColor" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
+                    <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
+                    <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
+                    <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
+                    <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"></path>
                 </svg>`;
             }
             currentIcon.innerHTML = svgHtml;
@@ -169,6 +187,8 @@
         } else if (mode === 'coffee') {
             const isCoffeeDark = getCookie('coffeeDarkMode') === 'true';
             statusEl.textContent = isCoffeeDark ? 'Pure and concentrated espresso' : 'Smooth and creamy latte';
+        } else if (mode === 'wallpaper') {
+            statusEl.textContent = 'Adapts to your wallpaper';
         }
     }
 
@@ -178,6 +198,67 @@
         if (pureLightEl) {
             pureLightEl.style.display = (mode === 'system' || mode === 'light') ? 'flex' : 'none';
         }
+    }
+
+    function getActiveWallpaperUrl() {
+        if (typeof window === 'undefined') return '';
+        if (window.__materioCurrentWallpaperUrl) return window.__materioCurrentWallpaperUrl;
+        const raw = getComputedStyle(document.documentElement).getPropertyValue('--bg-img').trim();
+        const m = raw.match(/url\(['"]?(.*?)['"]?\)/);
+        if (m && m[1] && m[1] !== 'none') return m[1];
+        return '/assets/img/events/hero.webp';
+    }
+
+    let wallpaperExtractSeq = 0;
+
+    async function applyWallpaperMoodTheme() {
+        if (typeof document === 'undefined') return;
+        const seq = ++wallpaperExtractSeq;
+        const url = getActiveWallpaperUrl();
+
+        const applyTokensAndAccent = (palette) => {
+            if (!palette?.swatches?.length) return;
+            if (seq !== wallpaperExtractSeq) return;
+            if ((getCookie('theme') || 'system') !== 'wallpaper') return;
+            const tokens = generateMaterialYouTokens(palette);
+            if (!tokens) return;
+
+            const wpElements = [
+                document.documentElement,
+                document.body,
+                document.querySelector('header'),
+                document.querySelector('.navbar'),
+                document.querySelector('.content'),
+                ...THEME_ELEMENT_IDS.map(id => document.getElementById(id)),
+                ...Array.from(document.querySelectorAll('#notify'))
+            ];
+            for (const el of wpElements) {
+                if (!el) continue;
+                el.classList.toggle('dark-mode', tokens.isDark);
+                el.classList.toggle('light-mode', !tokens.isDark);
+            }
+
+            applyWallpaperTokens(tokens);
+            actualThemeStore.set(tokens.isDark ? 'dark' : 'light');
+
+            const accentKey = getCookie('accentColor') || 'default';
+            if (accentKey === 'default') {
+                applyAccent(tokens.primary, true);
+            }
+
+            const metaThemeColor = document.querySelector('meta[name=theme-color]');
+            if (metaThemeColor && tokens.metaThemeColor) {
+                metaThemeColor.setAttribute('content', tokens.metaThemeColor);
+            }
+        };
+
+        const cached = getCachedWallpaperPalette(url);
+        if (cached) {
+            applyTokensAndAccent(cached);
+        }
+
+        const palette = await extractWallpaperPalette(url);
+        applyTokensAndAccent(palette);
     }
 
     function applyThemeModeClass(actualMode) {
@@ -195,11 +276,16 @@
         const notifyCards = document.querySelectorAll('#notify');
         notifyCards.forEach(card => elements.push(card));
 
-        const isDark = (actualMode === 'dark' || actualMode === 'coffee-dark' || actualMode === 'amoled');
+        const isWallpaper = actualMode === 'wallpaper';
+        const isDark = (actualMode === 'dark' || actualMode === 'coffee-dark' || actualMode === 'amoled' || (isWallpaper && resolveSystemTheme() === 'dark'));
 
         elements.forEach(el => {
             if (el) {
-                el.classList.remove('dark-mode', 'light-mode', 'coffee-mode', 'coffee-dark-mode', 'amoled-mode');
+                el.classList.remove('dark-mode', 'light-mode', 'coffee-mode', 'coffee-dark-mode', 'amoled-mode', 'wallpaper-mode');
+                if (isWallpaper) {
+                    el.classList.add('wallpaper-mode');
+                    el.classList.add(isDark ? 'dark-mode' : 'light-mode');
+                }
                 if (actualMode === 'dark') el.classList.add('dark-mode');
                 if (actualMode === 'light') el.classList.add('light-mode');
                 if (actualMode === 'coffee') el.classList.add('coffee-mode');
@@ -213,6 +299,14 @@
                 }
             }
         });
+
+        if (isWallpaper) {
+            applyWallpaperMoodTheme();
+        } else {
+            clearWallpaperTokens();
+            const savedAccentKey = getCookie('accentColor') || 'default';
+            applyAccentKey(savedAccentKey);
+        }
 
         // Sync with Giscus iframe
         const giscusFrame = document.querySelector('iframe.giscus-frame');
@@ -298,8 +392,10 @@
                 nextTheme = 'coffee';
                 nextCoffeeDark = true; // Espresso next
             } else {
-                nextTheme = 'system';
+                nextTheme = 'wallpaper';
             }
+        } else if (theme === 'wallpaper') {
+            nextTheme = 'system';
         }
 
         setCookie('theme', nextTheme, 365);
@@ -320,24 +416,81 @@
 
     const ALL_ACCENT_CLASSES = ['orange', 'yellow', 'green', 'teal', 'blue', 'pink', 'purple', 'lilac', 'grey'];
 
-    function applyAccent(color) {
+    const INLINE_ACCENT_PROPS = [
+        '--color-primary', '--color-primary-hover', '--color-primary-alt',
+        '--color-primary-dark', '--color-primary-light', '--color-primary-lighter',
+        '--color-primary-border', '--color-primary-hover-light',
+        '--accent', '--tone1', '--tone2', '--tone3', '--tone4'
+    ];
+
+    function clearBodyInlineAccent() {
+        if (typeof document === 'undefined' || !document.body) return;
+        for (const prop of INLINE_ACCENT_PROPS) {
+            document.body.style.removeProperty(prop);
+        }
+    }
+
+    function applyAccent(color, setOnBody = false) {
         currentAccent = color;
         if (typeof document !== 'undefined') {
-            document.documentElement.style.setProperty('--color-primary', color);
-            document.documentElement.style.setProperty('--color-primary-alt', color);
-            document.documentElement.style.setProperty('--accent', color);
+            const { r, g, b } = hexToRgb(color);
+            const hsl = rgbToHsl(r, g, b);
+            const hoverHex = hslToHex(hsl.h, hsl.s, Math.max(12, hsl.l - 7));
+            const altHex = hslToHex(hsl.h, hsl.s, Math.max(10, hsl.l - 4));
+            const darkHex = hslToHex(hsl.h, hsl.s, Math.max(10, hsl.l - 12));
+            const values = {
+                '--color-primary': color,
+                '--color-primary-hover': hoverHex,
+                '--color-primary-alt': altHex,
+                '--color-primary-dark': darkHex,
+                '--color-primary-light': `rgba(${r}, ${g}, ${b}, 0.15)`,
+                '--color-primary-lighter': `rgba(${r}, ${g}, ${b}, 0.08)`,
+                '--color-primary-border': `rgba(${r}, ${g}, ${b}, 0.3)`,
+                '--color-primary-hover-light': `rgba(${r}, ${g}, ${b}, 0.25)`,
+                '--accent': color,
+                '--tone1': color,
+                '--tone2': hoverHex,
+                '--tone3': color,
+                '--tone4': darkHex
+            };
+            const targets = [document.documentElement];
+            if (setOnBody && document.body) targets.push(document.body);
+            for (const el of targets) {
+                for (const [k, v] of Object.entries(values)) {
+                    el.style.setProperty(k, v);
+                }
+            }
+            if (!setOnBody) {
+                clearBodyInlineAccent();
+            }
             try {
                 localStorage.setItem('materio_accent_color', color);
             } catch {}
         }
     }
 
-    function applyAccentKey(key) {
-        const hex = ACCENT_HEX[key] || ACCENT_HEX.default;
-        applyAccent(hex);
+    function applyAccentKey(key, customHexOverride = null) {
+        const isWallpaper = (getCookie('theme') || 'system') === 'wallpaper';
+        let hex = ACCENT_HEX[key] || ACCENT_HEX.default;
+        let setOnBody = false;
+        if (key === 'custom') {
+            hex = customHexOverride || getCustomAccentHex();
+            setOnBody = true;
+        } else if (key === 'default' && isWallpaper) {
+            const url = getActiveWallpaperUrl();
+            const cached = getCachedWallpaperPalette(url);
+            if (cached?.swatches?.length) {
+                const tokens = generateMaterialYouTokens(cached);
+                if (tokens) {
+                    hex = tokens.primary;
+                    setOnBody = true;
+                }
+            }
+        }
+        applyAccent(hex, setOnBody);
         if (typeof document !== 'undefined' && document.body) {
             ALL_ACCENT_CLASSES.forEach(k => document.body.classList.remove(`accent-${k}`));
-            if (key && key !== 'default' && ALL_ACCENT_CLASSES.includes(key)) {
+            if (key && key !== 'default' && key !== 'custom' && ALL_ACCENT_CLASSES.includes(key)) {
                 document.body.classList.add(`accent-${key}`);
             }
         }
@@ -387,17 +540,26 @@
                 mediaQueryList = window.matchMedia('(prefers-color-scheme: dark)');
                 mediaQueryListener = () => {
                     const mode = getCookie('theme') || 'system';
-                    if (mode === 'system') {
+                    if (mode === 'system' || mode === 'wallpaper') {
                         applyThemeBasedOnConditions();
                     }
                 };
                 mediaQueryList.addEventListener('change', mediaQueryListener);
             }
 
+            const wallpaperListener = () => {
+                const mode = getCookie('theme') || 'system';
+                if (mode === 'wallpaper') {
+                    applyThemeBasedOnConditions();
+                }
+            };
+            window.addEventListener('materioWallpaperImageUpdated', wallpaperListener);
+            window.__materioWallpaperListener = wallpaperListener;
+
             // Start smart dark mode interval (60s)
             smartDarkInterval = setInterval(() => {
                 const mode = getCookie('theme') || 'system';
-                if (mode === 'system') {
+                if (mode === 'system' || mode === 'wallpaper') {
                     applyThemeBasedOnConditions();
                 }
             }, 60000);
@@ -408,6 +570,9 @@
         if (smartDarkInterval) clearInterval(smartDarkInterval);
         if (mediaQueryList && mediaQueryListener) {
             mediaQueryList.removeEventListener('change', mediaQueryListener);
+        }
+        if (typeof window !== 'undefined' && window.__materioWallpaperListener) {
+            window.removeEventListener('materioWallpaperImageUpdated', window.__materioWallpaperListener);
         }
     });
 
