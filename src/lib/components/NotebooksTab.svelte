@@ -195,7 +195,6 @@ import { getNotebookAuthToken, getNotebookUserKey, readScopedNotebooks, writeSco
 
     function handleNotebookUpdate(e) {
         loadLocalNotebooks();
-        loadLocalNotebooks();
     }
 
     function handleStorageChange(e) {

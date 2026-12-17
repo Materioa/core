@@ -52,7 +52,8 @@
                     const path = $activeTab === 'home'
                         ? (window.location.pathname === '/home' ? '/home' : '/')
                         : `/${$activeTab}`;
-                    if (window.location.pathname !== path) {
+                    const keepNotebookSubpath = $activeTab === 'notebooks' && window.location.pathname.startsWith('/notebooks/');
+                    if (window.location.pathname !== path && !keepNotebookSubpath) {
                         try {
                             pushState(path + window.location.hash, { tab: $activeTab });
                         } catch (e) {

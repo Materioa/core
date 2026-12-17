@@ -41,13 +41,10 @@
         }
     }
 
-    // Only load KaTeX, Highlight.js, and Mermaid when Read mode, Formula modal,
-    // or a note containing math/code/mermaid is opened.
-    $: if ($activeModalStore === 'notebook' && (isViewMode || showMathModal || /nb-math-node|math-inline|math-block|\$\$|\\\(|<pre\b|mermaid/i.test(contentHtml || ''))) {
-        loadNotebookAssets().then(() => {
-            if (editorEl && !isViewMode) hydrateMathNodes(editorEl);
-            if (viewEl && isViewMode) hydrateMathNodes(viewEl);
-        });
+    // Only load KaTeX, Highlight.js, and Mermaid when Read mode or Formula modal
+    // is opened (or on initial note paint via paintEditor/renderView).
+    $: if ($activeModalStore === 'notebook' && showMathModal) {
+        loadNotebookAssets();
     }
     $: if ($activeModalStore === 'notebook' && (isDrawMode || drawingObjects.length > 0)) {
         ensureDrawLayer();
@@ -671,12 +668,18 @@
      * not on `window` yet. The pane deliberately lacks the `notebook-editor`
      * class, which renderMathInElement ignores by design.
      */
+    let lastViewRenderKey = '';
+
     async function renderView() {
         if (!viewEl) return;
+        const key = `${currentNotebookId || ''}|${contentHtml || ''}`;
+        if (key === lastViewRenderKey && viewEl.childNodes.length > 0) return;
+        lastViewRenderKey = key;
         viewEl.innerHTML = contentHtml || '';
         try {
             await loadNotebookAssets();
         } catch {}
+        if (!viewEl || !isViewMode) return;
         hydrateMathNodes(viewEl);
         renderFormulasAndCode(viewEl);
     }
@@ -712,8 +715,10 @@
     // Renders read mode whenever the pane mounts or its content changes.
     // The `{@html}`-free view is written imperatively because KaTeX swaps raw
     // text for rendered nodes; a reactive `{@html}` would fight that.
-    $: if (isViewMode && viewEl !== undefined && contentHtml !== undefined) {
+    $: if (isViewMode && viewEl && contentHtml !== undefined) {
         renderView();
+    } else if (!isViewMode) {
+        lastViewRenderKey = '';
     }
 
     // --- cover / title --------------------------------------------------
@@ -813,7 +818,7 @@
             // Canonical implementation other shells delegate to (see MainApp).
             window.__materioNotebookCreate = window.createNewNotebook;
         }
-        activeModalStore.subscribe(val => {
+        const unsubModal = activeModalStore.subscribe(val => {
             try {
                 if (val === 'notebook') {
                     setTimeout(()=> {
@@ -827,7 +832,12 @@
         });
 
         const onSelChange = () => {
-            if (get(activeModalStore) !== 'notebook' || isViewMode || isDrawMode) return;
+            if (get(activeModalStore) !== 'notebook' || isViewMode || isDrawMode || !editorEl) return;
+            const sel = document.getSelection();
+            if (!sel || !sel.anchorNode || !editorEl.contains(sel.anchorNode)) {
+                if (selectionMenu) { selectionMenu = null; selectionSubMenu = null; }
+                return;
+            }
             clearTimeout(selectionTimer);
             selectionTimer = setTimeout(updateSelectionMenu, 70);
         };
@@ -836,6 +846,7 @@
         }
 
         return () => {
+            try { unsubModal(); } catch {}
             if (typeof window === 'undefined') return;
             if (onNotebookUpdate) window.removeEventListener('notebook:update', onNotebookUpdate);
             if (typeof document !== 'undefined') {
