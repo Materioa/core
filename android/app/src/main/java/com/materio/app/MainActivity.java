@@ -247,11 +247,11 @@ public class MainActivity extends BridgeActivity {
                 String safeMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType.split(";")[0] : "text/plain";
                 byte[] bytes = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                         android.content.ContentValues values = new android.content.ContentValues();
                         values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safeName);
                         values.put(android.provider.MediaStore.Downloads.MIME_TYPE, safeMime);
-                        values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                        values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
                         Uri uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                         if (uri != null) {
                             try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
@@ -264,7 +264,7 @@ public class MainActivity extends BridgeActivity {
                             return true;
                         }
                     } else {
-                        java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                        java.io.File dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
                         if (!dir.exists()) dir.mkdirs();
                         java.io.File out = new java.io.File(dir, safeName);
                         try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {

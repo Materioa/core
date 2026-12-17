@@ -77,6 +77,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+        with:
+          fetch-depth: 0
 
       - name: Compute changed paths
         id: set
@@ -138,6 +140,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Stamp version into config files
         shell: bash
@@ -224,6 +228,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Stamp version into config files
         shell: bash
@@ -328,6 +334,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Create Release Assets Directory
         run: mkdir -p release-assets
@@ -399,7 +407,7 @@ jobs:
           make_latest: true
           draft: false
           prerelease: false
-          bodyFile: release-notes.md
+          body_path: release-notes.md
           files: |
             release-assets/*
         env:
