@@ -70,7 +70,7 @@
        which is why this is derived rather than a guessed 30px "near the
        bottom of the box". Text then sits ON its line, as on real paper,
        instead of floating a few pixels above every one. */
-    --nb-rule-y: calc(var(--nb-line) / 2 + var(--nb-font) * 0.35);
+    --nb-rule-y: calc(var(--nb-line) - 6px);
     --nb-margin-x: 92px;  /* where the pink rule sits on the page */
 
     /* Scrollbar. A warm translucent ink rather than grey: the scroller sits on
@@ -225,10 +225,13 @@ body.coffee-dark-mode {
    ================================================ */
 .notebook-dialog {
     position: relative;
+    box-sizing: border-box;
     width: min(1240px, 94vw);
     /* 92vh, not 94vh: the clip overhangs the board's top edge, and this
        leaves ~4vh of clearance so it is never clipped by the viewport. */
     height: min(92vh, 940px);
+    max-height: calc(100dvh - 44px);
+    margin-top: 16px;
     display: flex;
     flex-direction: column;
     /* The top strip is board, not paper — it has to be deep enough to hold
@@ -440,7 +443,7 @@ body.coffee-dark-mode {
     align-items: center;
     gap: 14px;
     margin-top: 6px;
-    padding-left: 38px;
+    padding-left: 0;
 }
 
 .notebook-date {
@@ -578,7 +581,7 @@ body.dark-mode .toolbar-btn:hover {
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
-    z-index: 40;
+    z-index: 80;
     /* max-width, not just min-width: a menu must never be wider than the
        viewport, or it is simply unreachable on a phone. */
     min-width: 188px;
@@ -927,193 +930,247 @@ body.dark-mode .notebook-editor code {
 }
 
 /* ================================================
-   AI INPUT OVERLAY
+   AI INPUT OVERLAY — minimal, flat, no gradients
    ================================================ */
 .ai-input-overlay {
     position: absolute;
-    background: rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 130, 0, 0.25);
-    border-radius: 20px;
-    padding: 14px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
-    z-index: 100;
-    animation: aiOverlayIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-    /* Pinned to the top of the page and centred with auto margins, NOT with
-       `transform: translateX(-50%)`.
-
-       Two reasons. It had no offsets at all before, so it fell at its static
-       position — straight after the editor, i.e. below a full page of notes,
-       which made the AI button look broken on long notes. And a transform
-       here would be overwritten by aiOverlayIn, whose keyframes animate
-       `transform` outright: the box would jump sideways for the length of the
-       animation and then snap back. `width: fit-content` makes the width
-       definite, which is what lets the auto margins centre it cleanly. */
-    top: 14px;
+    box-sizing: border-box;
+    top: 18px;
     left: 0;
     right: 0;
     margin-inline: auto;
-    width: fit-content;
-    max-width: calc(100% - 32px);
+    width: min(540px, calc(100% - 32px));
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    background: var(--nb-paper);
+    border: 1px solid var(--nb-paper-edge);
+    border-radius: 12px;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.12);
+    z-index: 35;
+    animation: aiOverlayIn 0.16s ease-out;
 }
 
-body.dark-mode .ai-input-overlay {
-    background: rgba(30, 30, 30, 0.85);
-    border-color: rgba(255, 130, 0, 0.3);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
-}
-
-body.amoled-mode .ai-input-overlay {
-    background: rgba(0, 0, 0, 0.85);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+body.dark-mode .ai-input-overlay,
+body.amoled-mode .ai-input-overlay,
+body.coffee-dark-mode .ai-input-overlay {
+    background: var(--notebook-bg);
+    border-color: var(--notebook-border);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
 }
 
 body.coffee-mode .ai-input-overlay {
-    background: rgba(238, 232, 213, 0.85);
-    border-color: rgba(138, 108, 82, 0.3);
-    box-shadow: 0 12px 40px rgba(74, 59, 50, 0.2);
-}
-
-body.coffee-dark-mode .ai-input-overlay {
-    background: rgba(37, 28, 25, 0.85);
-    border-color: rgba(207, 157, 117, 0.3);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    background: var(--nb-paper);
+    border-color: var(--nb-paper-edge);
+    box-shadow: 0 6px 20px rgba(74, 59, 50, 0.12);
 }
 
 @keyframes aiOverlayIn {
-    from {
-        opacity: 0;
-        transform: translateY(-8px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
-.ai-input-container {
+.ai-modal-head {
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
-.ai-sparkle-indicator {
-    width: 36px;
-    height: 36px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(135deg, var(--notebook-accent), var(--notebook-accent-hover));
-    border-radius: 50%;
-    color: white;
-    font-size: 15px;
-    box-shadow: 0 0 12px rgba(255, 130, 0, 0.3);
+.ai-modal-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--nb-ink);
+    letter-spacing: 0.01em;
+    margin-right: auto;
 }
 
-body.coffee-mode .ai-sparkle-indicator,
-body.coffee-dark-mode .ai-sparkle-indicator {
-    box-shadow: 0 0 12px rgba(207, 157, 117, 0.3);
+.ai-mode-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.05);
+}
+
+body.dark-mode .ai-mode-group,
+body.amoled-mode .ai-mode-group,
+body.coffee-dark-mode .ai-mode-group {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.ai-mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--nb-ink-soft);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: var(--f-cursor-pointer, pointer);
+    transition: background 0.14s ease, color 0.14s ease;
+    white-space: nowrap;
+}
+
+.ai-mode-btn:hover {
+    color: var(--nb-ink);
+}
+
+.ai-mode-btn.active {
+    background: var(--notebook-bg);
+    color: var(--nb-ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+body.dark-mode .ai-mode-btn.active,
+body.amoled-mode .ai-mode-btn.active,
+body.coffee-dark-mode .ai-mode-btn.active {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--notebook-text);
+}
+
+.ai-input-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .ai-prompt-input {
     flex: 1;
-    padding: 10px 16px;
-    border: 1px solid var(--notebook-border);
-    border-radius: 20px;
-    corner-shape: squircle;
+    min-width: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--nb-paper-edge);
+    border-radius: 8px;
     font-family: inherit;
-    font-size: 13.5px;
-    color: var(--notebook-text);
-    background: rgba(0, 0, 0, 0.03);
+    font-size: 13px;
+    color: var(--nb-ink);
+    background: rgba(0, 0, 0, 0.025);
     outline: none;
-    transition: all var(--notebook-transition);
+    transition: border-color 0.14s ease;
 }
 
 body.dark-mode .ai-prompt-input,
+body.amoled-mode .ai-prompt-input,
 body.coffee-dark-mode .ai-prompt-input {
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(255, 255, 255, 0.04);
+    border-color: var(--notebook-border);
+    color: var(--notebook-text);
 }
 
 .ai-prompt-input:focus {
     border-color: var(--notebook-accent);
-    background: var(--notebook-editor-bg);
-    box-shadow: 0 0 0 3px var(--notebook-accent-light);
-}
-
-.ai-submit-btn,
-.ai-cancel-btn {
-    width: 36px;
-    height: 36px;
-    border: none;
-    border-radius: 50%;
-    cursor: var(--f-cursor-pointer);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    transition: all var(--notebook-transition);
 }
 
 .ai-submit-btn {
+    height: 34px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 8px;
     background: var(--notebook-accent);
-    color: white;
-    box-shadow: 0 2px 8px var(--notebook-accent-light);
+    color: #fff;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: var(--f-cursor-pointer, pointer);
+    transition: opacity 0.14s ease, background 0.14s ease;
+    white-space: nowrap;
 }
 
-.ai-submit-btn:hover {
+.ai-submit-btn:hover:not(:disabled) {
     background: var(--notebook-accent-hover);
-    transform: scale(1.05);
+}
+
+.ai-submit-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.ai-submit-btn.is-stop {
+    background: var(--notebook-error);
 }
 
 .ai-cancel-btn {
-    background: rgba(0, 0, 0, 0.04);
-    color: var(--notebook-text-secondary);
-}
-
-body.dark-mode .ai-cancel-btn,
-body.coffee-dark-mode .ai-cancel-btn {
-    background: rgba(255, 255, 255, 0.06);
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--nb-ink-soft);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: var(--f-cursor-pointer, pointer);
+    transition: background 0.14s ease, color 0.14s ease;
 }
 
 .ai-cancel-btn:hover {
-    background: rgba(234, 84, 85, 0.1);
-    color: var(--notebook-error);
-    transform: scale(1.05);
+    background: rgba(0, 0, 0, 0.07);
+    color: var(--nb-ink);
+}
+
+body.dark-mode .ai-cancel-btn:hover,
+body.amoled-mode .ai-cancel-btn:hover,
+body.coffee-dark-mode .ai-cancel-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--notebook-text);
 }
 
 .ai-suggestions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid var(--notebook-border);
+    gap: 6px;
 }
 
 .ai-suggestion {
-    padding: 6px 14px;
-    background: var(--notebook-accent-light);
-    border: 1px solid rgba(255, 130, 0, 0.05);
-    border-radius: 20px;
-    corner-shape: squircle;
-    font-size: 12px;
+    padding: 4px 10px;
+    background: transparent;
+    border: 1px solid var(--nb-paper-edge);
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 11.5px;
     font-weight: 500;
-    color: var(--notebook-accent);
-    cursor: var(--f-cursor-pointer);
-    transition: all var(--notebook-transition);
-}
-
-body.coffee-mode .ai-suggestion,
-body.coffee-dark-mode .ai-suggestion {
-    border-color: rgba(138, 108, 82, 0.08);
+    color: var(--nb-ink-soft);
+    cursor: var(--f-cursor-pointer, pointer);
+    transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
 }
 
 .ai-suggestion:hover {
-    background: var(--notebook-accent);
-    color: white;
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px var(--notebook-accent-light);
+    border-color: var(--nb-ink-soft);
+    color: var(--nb-ink);
+    background: rgba(0, 0, 0, 0.03);
+}
+
+body.dark-mode .ai-suggestion,
+body.amoled-mode .ai-suggestion,
+body.coffee-dark-mode .ai-suggestion {
+    border-color: var(--notebook-border);
+    color: var(--notebook-text-secondary);
+}
+
+body.dark-mode .ai-suggestion:hover,
+body.amoled-mode .ai-suggestion:hover,
+body.coffee-dark-mode .ai-suggestion:hover {
+    color: var(--notebook-text);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.ai-status-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--nb-ink-soft);
+}
+
+.ai-error-msg {
+    font-size: 12px;
+    color: var(--notebook-error);
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: rgba(234, 84, 85, 0.08);
+    border: 1px solid rgba(234, 84, 85, 0.2);
 }
 
 /* AI Writing Indicator */
@@ -1738,9 +1795,12 @@ body.dark-mode .notebook-nav-btn:hover i {
        rhythm above without needing a second declaration. */
 
     .notebook-dialog {
+        box-sizing: border-box;
         width: 100%;
-        height: 100%;
+        height: 100dvh;
         max-width: 100%;
+        max-height: 100dvh;
+        margin-top: 0;
         /* Still a board strip up top — the close button and the clip both
            need somewhere to sit that is not the paper. */
         padding: 40px 0 0;
@@ -2545,13 +2605,23 @@ body.coffee-dark-mode .notebook-editor hr {
     color: var(--nb-ink);
 }
 
-/* Blocks must not straddle a rule: each starts on its own line and its
-   margin is a whole number of lines. */
+/* Every plain line sits directly on the next ruled line — no forced blank
+   line after each paragraph or div. Pressing Enter moves one line down,
+   just like real ruled paper. */
 .notebook-editor > *,
 .notebook-editor-container:not(.reading) .notebook-editor > * {
     margin-top: 0;
-    margin-bottom: var(--nb-line);
+    margin-bottom: 0;
     line-height: var(--nb-line);
+    background-color: transparent;
+}
+
+.notebook-editor p,
+.notebook-editor div {
+    margin: 0;
+    line-height: var(--nb-line);
+    min-height: var(--nb-line);
+    background-color: transparent !important;
 }
 
 .notebook-editor > :last-child { margin-bottom: 0; }
@@ -2559,25 +2629,30 @@ body.coffee-dark-mode .notebook-editor hr {
 .notebook-editor h1,
 .notebook-editor h2,
 .notebook-editor h3 {
-    line-height: calc(var(--nb-line) * 2);
-    margin-bottom: var(--nb-line);
-    /* Tall elements get their own rhythm, so the rules behind them are
-       covered by the element's own background. */
-    background: var(--nb-paper);
+    font-family: inherit;
+    line-height: var(--nb-line);
+    margin: 0;
+    padding: 0;
+    background: transparent;
 }
 
-/* Nested blocks sit inside a line rather than on a new one. */
-.notebook-editor ul,
-.notebook-editor ol,
-.notebook-editor blockquote,
-.notebook-editor pre {
-    background: var(--nb-paper);
+.notebook-editor h1 { font-size: 1.5em; }
+.notebook-editor h2 { font-size: 1.28em; }
+.notebook-editor h3 { font-size: 1.1em; }
+
+/* Clear pasted inline highlight strips inside the editor. */
+.notebook-editor span,
+.notebook-editor a,
+.notebook-editor strong,
+.notebook-editor em {
+    background-color: transparent;
 }
 
 .notebook-editor ul,
 .notebook-editor ol {
-    margin: 0 0 var(--nb-line) 0;
+    margin: 0;
     padding-left: 1.4em;
+    background: transparent;
 }
 
 .notebook-editor ul li,
@@ -2587,19 +2662,25 @@ body.coffee-dark-mode .notebook-editor hr {
 }
 
 .notebook-editor blockquote {
-    margin: 0 0 var(--nb-line) 0;
-    padding-left: 14px;
+    margin: 0;
+    padding: 0 0 0 14px;
+    border-left: 3px solid var(--notebook-accent);
+    line-height: var(--nb-line);
+    background: transparent;
 }
 
 .notebook-editor pre {
-    margin: 0 0 var(--nb-line) 0;
+    margin: calc(var(--nb-line) * 0.5) 0;
     padding: 10px 14px;
     line-height: 1.55;
+    background: #1e1e1e;
 }
 
 .notebook-editor hr {
-    margin: var(--nb-line) 0;
-    background: var(--nb-paper);
+    margin: calc(var(--nb-line) * 0.5) 0;
+    border: none;
+    height: 1px;
+    background: var(--nb-paper-edge);
 }
 
 /* Empty-state text must not sit on top of a rule. */
@@ -2616,7 +2697,7 @@ body.coffee-dark-mode .notebook-editor hr {
     /* Read mode scrolls inside the page, so it must not carry its own cap
        or the pane outgrows the sheet. */
     max-height: none;
-    overflow-y: auto;
+    overflow-y: visible;
     padding: 0 56px var(--nb-line) calc(var(--nb-margin-x) + 18px);
     font-family: var(--font-primary, -apple-system, sans-serif);
     /* line-height IS the rule spacing here too. Read mode shares the page
@@ -2645,7 +2726,7 @@ body.coffee-dark-mode .notebook-editor hr {
 .notebook-view h1,
 .notebook-view h2,
 .notebook-view h3 {
-    font-family: var(--font-heading, Georgia, serif);
+    font-family: inherit;
     color: var(--notebook-text);
     line-height: 1.25;
     margin: 1.6em 0 0.5em;
@@ -2720,8 +2801,16 @@ body.coffee-dark-mode .notebook-editor hr {
    own opaque background, exactly as in the editor. */
 .notebook-view > * {
     margin-top: 0;
-    margin-bottom: var(--nb-line);
+    margin-bottom: 0;
     line-height: var(--nb-line);
+}
+
+.notebook-view p,
+.notebook-view div {
+    margin: 0;
+    line-height: var(--nb-line);
+    min-height: var(--nb-line);
+    background-color: transparent;
 }
 
 .notebook-view > :first-child { margin-top: 0; }
@@ -2730,21 +2819,20 @@ body.coffee-dark-mode .notebook-editor hr {
 .notebook-view h1,
 .notebook-view h2,
 .notebook-view h3 {
-    line-height: calc(var(--nb-line) * 2);
-    margin-bottom: var(--nb-line);
-    /* Covers the rules behind a double-height heading. */
-    background: var(--nb-paper);
+    line-height: var(--nb-line);
+    margin: 0;
+    background: transparent;
 }
 
 .notebook-view ul,
 .notebook-view ol,
 .notebook-view blockquote {
-    background: var(--nb-paper);
+    background: transparent;
 }
 
 .notebook-view ul,
 .notebook-view ol {
-    margin: 0 0 var(--nb-line) 0;
+    margin: 0;
     padding-left: 1.4em;
 }
 
@@ -2754,17 +2842,16 @@ body.coffee-dark-mode .notebook-editor hr {
 }
 
 .notebook-view blockquote {
-    margin: 0 0 var(--nb-line) 0;
-    padding-left: 14px;
-    /* The accent bar from the typography block above is kept; only the
-       padding it shared with it is replaced. */
+    margin: 0;
+    padding: 0 0 0 14px;
     border-left-width: 3px;
 }
 
 .notebook-view hr {
-    margin: var(--nb-line) 0;
+    margin: calc(var(--nb-line) * 0.5) 0;
     border-top: none;
-    background: var(--nb-paper);
+    height: 1px;
+    background: var(--nb-paper-edge);
 }
 
 .notebook-view img {
@@ -2857,29 +2944,26 @@ body.coffee-dark-mode .notebook-editor hr {
     position: absolute;
     /* The trigger sits in the footer, so the palette opens UPWARD to stay
        inside the dialog instead of off the bottom edge. */
-    bottom: calc(100% + 6px);
+    bottom: calc(100% + 8px);
     right: 0;
     z-index: 20;
     display: grid;
-    /* minmax(0, 1fr), not 1fr. A bare `1fr` floors each track at its content
-       (min-content), so fixed-width swatches could never shrink — five 22px
-       tracks plus gaps overflowed the box and the last one was clipped. */
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 6px;
-    padding: 8px;
+    /* Fixed swatch tracks so an absolutely positioned grid never collapses
+       to zero-width dots. */
+    grid-template-columns: repeat(5, 26px);
+    width: max-content;
+    gap: 8px;
+    padding: 10px;
     background: var(--notebook-bg);
     border: 1px solid var(--notebook-border);
-    border-radius: 10px;
+    border-radius: 12px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
 }
 
 .notebook-cover-option {
-    /* Track width, with aspect-ratio supplying the height, so swatches scale
-       with the palette instead of demanding a fixed size from it. */
-    width: 100%;
-    height: auto;
-    aspect-ratio: 1;
-    border-radius: 5px;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
     background: var(--cover);
     border: 1px solid transparent;
     cursor: pointer;
@@ -2901,17 +2985,27 @@ body.coffee-dark-mode .notebook-editor hr {
    ================================================ */
 .notebooks-shelf-header {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
+    padding-top: 20px;
 }
+
+.notebooks-empty p { margin: 0; font-size: 13px; }
 
 /* The heading stands alone now — the entry count beside it was noise, since
    the grid below already shows exactly how many notes there are. */
 .notebooks-shelf-heading {
     display: flex;
     align-items: baseline;
+    text-align: left;
+    margin-right: auto;
+}
+
+.notebooks-shelf-heading h1 {
+    margin: 0;
+    text-align: left;
 }
 
 /* Wrapping shelf. Covers keep A4 proportion and shrink to fit. */
@@ -3142,7 +3236,35 @@ body.coffee-dark-mode .notebook-editor hr {
     font-size: 16px;
     color: var(--color-text-primary, #1a1a1a);
 }
-.notebooks-empty p { margin: 0; font-size: 13px; }
+.notebooks-empty .site-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 18px;
+    border: none;
+    border-radius: 20px;
+    corner-shape: squircle;
+    background: var(--notebook-accent);
+    color: #fff;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: var(--f-cursor-pointer, pointer);
+    transition: background var(--notebook-transition), transform 0.12s ease;
+    margin-top: 6px;
+}
+
+.notebooks-empty .site-button:hover {
+    background: var(--notebook-accent-hover);
+    transform: translateY(-1px);
+}
+
+.notebooks-empty .site-button.secondary {
+    background: transparent;
+    color: var(--notebook-text);
+    border: 1px solid var(--notebook-border);
+}
 
 @media (max-width: 768px) {
     /* No hover on touch, so the controls stay visible. */
@@ -3301,4 +3423,1276 @@ body.amoled-mode .notebook-cover-picker {
 body.coffee-dark-mode .notebook-ribbon,
 body.amoled-mode .notebook-ribbon {
     background: var(--notebook-accent);
+}
+
+/* ================================================
+   CUSTOM MODALS (Link, Formula, Image)
+   ================================================ */
+.nb-custom-dialog {
+    background: var(--notebook-bg);
+    border: 1px solid var(--notebook-border);
+    border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+    width: 90%;
+    max-width: 440px;
+    overflow: hidden;
+}
+
+.nb-custom-form {
+    padding: 18px 22px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.nb-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.nb-field > span {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--notebook-text-secondary);
+}
+
+.nb-input {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid var(--notebook-border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--notebook-text);
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 0.14s ease;
+}
+
+.nb-input:focus {
+    border-color: var(--notebook-accent);
+}
+
+.nb-input-mono {
+    font-family: var(--font-mono, Consolas, Monaco, monospace);
+    font-size: 13px;
+}
+
+.nb-math-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.nb-math-chip {
+    padding: 4px 8px;
+    border: 1px solid var(--notebook-border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--notebook-text-secondary);
+    font-family: var(--font-mono, Consolas, Monaco, monospace);
+    font-size: 11px;
+    cursor: var(--f-cursor-pointer, pointer);
+    transition: border-color 0.14s ease, color 0.14s ease;
+}
+
+.nb-math-chip:hover {
+    border-color: var(--notebook-accent);
+    color: var(--notebook-text);
+}
+
+.nb-math-preview {
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px dashed var(--notebook-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--notebook-text);
+    overflow-x: auto;
+}
+
+.nb-math-empty {
+    font-size: 12px;
+    color: var(--notebook-text-muted);
+}
+
+.nb-checkbox-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--notebook-text-secondary);
+    cursor: pointer;
+}
+
+.nb-checkbox-row input {
+    accent-color: var(--notebook-accent);
+}
+
+.nb-custom-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+}
+
+.nb-btn-danger {
+    color: var(--notebook-error) !important;
+    border-color: rgba(234, 84, 85, 0.3) !important;
+}
+
+.nb-btn-danger:hover {
+    background: rgba(234, 84, 85, 0.1) !important;
+}
+
+/* ================================================
+   FLOATING LINK POPOVER (in editor)
+   ================================================ */
+.nb-link-popover {
+    position: absolute;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 10px;
+    max-width: min(360px, calc(100% - 24px));
+    background: var(--notebook-bg);
+    border: 1px solid var(--notebook-border);
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+}
+
+.nb-link-popover-url {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--notebook-accent);
+    text-decoration: none;
+}
+
+.nb-link-popover-url:hover {
+    text-decoration: underline;
+}
+
+.nb-link-popover-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.nb-link-popover-btn {
+    border: 1px solid var(--notebook-border);
+    background: transparent;
+    color: var(--notebook-text-secondary);
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: var(--f-cursor-pointer, pointer);
+}
+
+.nb-link-popover-btn:hover {
+    color: var(--notebook-text);
+    background: rgba(0, 0, 0, 0.05);
+}
+
+.nb-link-popover-btn.is-danger {
+    color: var(--notebook-error);
+}
+
+/* ================================================
+   FONT SELECTOR MENU
+   ================================================ */
+.nb-font-trigger-label {
+    font-size: 12px;
+    font-weight: 500;
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nb-font-menu {
+    min-width: 210px;
+}
+
+.nb-font-item {
+    gap: 10px;
+}
+
+.nb-font-item.is-active {
+    background: var(--notebook-accent-light);
+    color: var(--notebook-accent);
+}
+
+.nb-font-sample {
+    width: 28px;
+    text-align: center;
+    font-size: 16px;
+    flex-shrink: 0;
+}
+
+.nb-font-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.nb-font-name {
+    font-size: 13px;
+    line-height: 1.25;
+}
+
+.nb-font-meta {
+    font-size: 10.5px;
+    color: var(--notebook-text-muted);
+}
+
+/* ================================================
+   HEADER PDF BADGE + LINK MODAL ENHANCEMENTS
+   ================================================ */
+.notebook-link {
+    padding: 2px 4px 2px 8px;
+    gap: 4px;
+}
+
+.notebook-link-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 2px 2px;
+    cursor: var(--f-cursor-pointer, pointer);
+    min-width: 0;
+    max-width: 220px;
+}
+
+.notebook-link-unlink {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+    cursor: var(--f-cursor-pointer, pointer);
+    padding: 0;
+}
+
+.notebook-link-unlink:hover {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.08);
+}
+
+.link-pdf-current {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-radius: 10px;
+    border: 1px solid var(--notebook-accent-border);
+    background: var(--notebook-accent-light);
+}
+
+.link-pdf-current-label {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--notebook-accent);
+}
+
+.link-pdf-option.is-linked {
+    border: 1px solid var(--notebook-accent-border);
+}
+
+.link-pdf-select-btn.is-unlink {
+    background: transparent;
+    color: var(--notebook-error);
+    border: 1px solid rgba(234, 84, 85, 0.35);
+}
+
+.link-pdf-select-btn.is-unlink:hover {
+    background: rgba(234, 84, 85, 0.1);
+}
+
+/* Inserted canvas sketches & persistent inline drawing layer */
+.notebook-editor img.nb-sketch,
+.notebook-view img.nb-sketch {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: calc(var(--nb-line) * 0.25) 0;
+    border-radius: 6px;
+    background: transparent;
+}
+
+.nb-page-drawing-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* Selection-based text highlight popover */
+.nb-hl-menu {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    min-width: 0;
+}
+
+.nb-hl-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    cursor: var(--f-cursor-pointer, pointer);
+    padding: 0;
+    transition: transform 0.12s ease;
+}
+
+.nb-hl-swatch:hover {
+    transform: scale(1.12);
+}
+
+.nb-hl-clear {
+    border: 1px solid var(--notebook-border);
+    background: transparent;
+    color: var(--notebook-text-secondary);
+    border-radius: 6px;
+    padding: 3px 7px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: var(--f-cursor-pointer, pointer);
+}
+
+.nb-hl-clear:hover {
+    color: var(--notebook-text);
+    background: rgba(0, 0, 0, 0.06);
+}
+
+/* Imperfect hand-swiped marker highlight (highlighte.rs style) */
+.notebook-editor mark.nb-hl-mark,
+.notebook-view mark.nb-hl-mark {
+    --hl-color: rgba(244, 196, 56, 0.45);
+    color: inherit;
+    background: linear-gradient(
+        104deg,
+        transparent 0.9%,
+        var(--hl-color) 2.4%,
+        var(--hl-color) 5.8%,
+        color-mix(in srgb, var(--hl-color) 82%, transparent) 93%,
+        var(--hl-color) 96%,
+        transparent 98%
+    );
+    padding: 0.06em 0.35em;
+    margin: 0 -0.18em;
+    border-radius: 0.8em 0.35em 0.7em 0.4em;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    mix-blend-mode: multiply;
+}
+
+body.dark-mode .notebook-editor mark.nb-hl-mark,
+body.dark-mode .notebook-view mark.nb-hl-mark,
+body.amoled-mode .notebook-editor mark.nb-hl-mark,
+body.amoled-mode .notebook-view mark.nb-hl-mark,
+body.coffee-dark-mode .notebook-editor mark.nb-hl-mark,
+body.coffee-dark-mode .notebook-view mark.nb-hl-mark {
+    mix-blend-mode: normal;
+}
+
+/* ================================================
+   COMPACT HEADER ACTIONS + HAMBURGER DRAWER + SLIM FOOTER
+   ================================================ */
+.notebook-header-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.notebook-header-top .notebook-title-section {
+    flex: 1;
+    min-width: 0;
+}
+
+.nb-hdr-btn {
+    padding: 6px 12px;
+    font-size: 12px;
+    flex-shrink: 0;
+}
+
+.nb-more-menu {
+    min-width: 214px;
+    max-height: 70dvh;
+    overflow-y: auto;
+}
+
+.nb-menu-divider {
+    height: 1px;
+    background: var(--notebook-border);
+    margin: 4px 6px;
+}
+
+.nb-menu-section-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--notebook-text-muted);
+    padding: 4px 10px 2px;
+}
+
+.nb-menu-swatches {
+    display: grid;
+    grid-template-columns: repeat(5, 22px);
+    gap: 6px;
+    padding: 4px 10px 8px;
+}
+
+.nb-menu-swatches .notebook-cover-option {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+}
+
+.nb-menu-danger {
+    color: var(--notebook-error) !important;
+}
+
+.nb-menu-danger:hover {
+    background: rgba(234, 84, 85, 0.1) !important;
+    color: var(--notebook-error) !important;
+}
+
+.notebook-footer-slim {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 6px 18px !important;
+    min-height: 28px;
+    gap: 12px;
+}
+
+@media (max-width: 640px) {
+    .nb-hdr-label {
+        display: none;
+    }
+    .nb-hdr-btn {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        justify-content: center;
+        border-radius: 50%;
+    }
+    .notebook-footer-slim {
+        padding: 5px 14px !important;
+    }
+}
+
+/* Inline meta row separators + icon-only AI & compact toolbar Save */
+.notebook-meta {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    gap: 8px;
+}
+
+.nb-meta-sep {
+    color: var(--nb-ink-soft);
+    opacity: 0.55;
+    font-size: 11px;
+    user-select: none;
+}
+
+.notebook-meta .word-count,
+.notebook-meta .save-status {
+    font-size: 11px;
+    color: var(--nb-ink-soft);
+}
+
+.nb-ai-icon-btn {
+    width: 32px !important;
+    height: 32px !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    background: transparent !important;
+    color: var(--nb-ink-soft) !important;
+}
+
+.nb-ai-icon-btn:hover {
+    background: rgba(0, 0, 0, 0.08) !important;
+    color: var(--notebook-text) !important;
+}
+
+body.dark-mode .nb-ai-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.1) !important;
+}
+
+.nb-ai-icon-btn[aria-pressed="true"] {
+    background: var(--notebook-accent-light) !important;
+    color: var(--notebook-accent) !important;
+}
+
+.nb-tb-save-btn {
+    height: 32px;
+    padding: 0 14px;
+    font-size: 12px;
+    border-radius: 20px;
+    corner-shape: squircle;
+    margin-left: 4px;
+}
+
+/* Desktop shows font name; mobile shrinks to TextFontIcon so toolbar stays compact */
+.nb-font-trigger-icon {
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+
+@media (max-width: 768px) {
+    .notebook-toolbar {
+        padding: 6px 8px;
+        gap: 2px;
+        row-gap: 4px;
+        justify-content: space-between;
+    }
+    .toolbar-divider {
+        display: none;
+    }
+    .toolbar-group {
+        gap: 1px;
+    }
+    .toolbar-btn {
+        width: 30px;
+        height: 30px;
+    }
+    .nb-tool-wide {
+        width: 30px;
+        padding: 0;
+        justify-content: center;
+    }
+    .nb-tool-caret {
+        display: none;
+    }
+    .nb-font-trigger {
+        width: 30px !important;
+        padding: 0 !important;
+        justify-content: center;
+    }
+    .nb-font-trigger-icon {
+        display: inline-flex;
+    }
+    .nb-font-trigger-label,
+    .nb-font-trigger .nb-font-caret {
+        display: none;
+    }
+    .nb-tb-save-btn {
+        width: 34px;
+        height: 30px;
+        padding: 0;
+        justify-content: center;
+        margin-left: 2px;
+    }
+    .nb-tb-save-btn span {
+        display: none;
+    }
+}
+
+/* Share notebook modal */
+.nb-share-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.nb-share-opt {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    text-align: left;
+    border-radius: 10px;
+    border: 1px solid var(--notebook-border);
+    background: transparent;
+    color: var(--notebook-text);
+    cursor: var(--f-cursor-pointer, pointer);
+    font-family: inherit;
+    transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.nb-share-opt strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.nb-share-opt span {
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--notebook-text-muted);
+}
+
+.nb-share-opt.active {
+    border-color: var(--notebook-accent);
+    background: var(--notebook-accent-light);
+}
+
+.nb-share-link-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.nb-share-link-row .nb-input {
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+}
+
+@media (max-width: 480px) {
+    .nb-share-options {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ================================================
+   BOTTOM AI BAR + SLASH COMMANDS (minimal, clean)
+   ================================================ */
+.nb-ai-bottom-dock {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px 14px;
+    box-sizing: border-box;
+    width: 100%;
+    background: transparent;
+    pointer-events: none;
+}
+
+.nb-ai-bottom-bar,
+.nb-ai-slash-menu,
+.nb-ai-reply-chip,
+.nb-ai-thinking-pill,
+.nb-ai-bottom-err {
+    pointer-events: auto;
+}
+
+.nb-ai-bottom-bar {
+    box-sizing: border-box;
+    width: min(640px, 100%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px 6px 16px;
+    border-radius: 999px;
+    background: var(--notebook-bg, #ffffff);
+    border: 1px solid var(--nb-paper-edge, rgba(0, 0, 0, 0.14));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+}
+
+body.dark-mode .nb-ai-bottom-bar,
+body.amoled-mode .nb-ai-bottom-bar,
+body.coffee-dark-mode .nb-ai-bottom-bar {
+    background: var(--notebook-bg, #1e1e1e);
+    border-color: var(--notebook-border, rgba(255, 255, 255, 0.12));
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.nb-ai-bottom-input,
+.nb-ai-bottom-input:focus,
+.nb-ai-bottom-input:focus-visible {
+    flex: 1;
+    min-width: 0;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    color: var(--notebook-text, #1a1a1a);
+    font-family: inherit;
+    font-size: 13.5px;
+    padding: 6px 0;
+}
+
+.nb-ai-bottom-input::placeholder {
+    color: var(--notebook-text-muted, #888);
+}
+
+.nb-ai-close-inline {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--notebook-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: var(--f-cursor-pointer, pointer);
+    flex-shrink: 0;
+}
+
+.nb-ai-close-inline:hover {
+    background: rgba(0, 0, 0, 0.06);
+    color: var(--notebook-text);
+}
+
+.nb-ai-action-circle {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: none;
+    background: var(--notebook-accent);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: var(--f-cursor-pointer, pointer);
+    flex-shrink: 0;
+    transition: opacity 0.14s ease, background 0.14s ease;
+}
+
+.nb-ai-action-circle:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.nb-ai-action-circle.is-stop {
+    background: var(--notebook-accent);
+}
+
+.nb-ai-stop-sq {
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+    background: #fff;
+    display: block;
+}
+
+.nb-ai-slash-menu {
+    box-sizing: border-box;
+    width: min(640px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    border-radius: 14px;
+    background: var(--notebook-bg, #fff);
+    border: 1px solid var(--notebook-border, rgba(0, 0, 0, 0.12));
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.nb-ai-slash-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    background: transparent;
+    border-radius: 8px;
+    font-family: inherit;
+    text-align: left;
+    cursor: var(--f-cursor-pointer, pointer);
+    color: var(--notebook-text);
+}
+
+.nb-ai-slash-item:hover,
+.nb-ai-slash-item.active {
+    background: var(--notebook-accent-light);
+}
+
+.nb-ai-slash-cmd {
+    font-family: var(--font-mono, monospace);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--notebook-accent);
+    min-width: 92px;
+}
+
+.nb-ai-slash-desc {
+    font-size: 12px;
+    color: var(--notebook-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nb-ai-thinking-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: var(--notebook-bg, #fff);
+    border: 1px solid var(--notebook-border);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    align-self: flex-start;
+    margin-left: max(0px, calc(50% - 320px));
+}
+
+.nb-ai-thinking-pill span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--notebook-accent);
+    animation: nbThinkDot 1.1s infinite ease-in-out;
+}
+
+.nb-ai-thinking-pill span:nth-child(2) { animation-delay: 0.16s; }
+.nb-ai-thinking-pill span:nth-child(3) { animation-delay: 0.32s; }
+
+@keyframes nbThinkDot {
+    0%, 80%, 100% { opacity: 0.3; transform: scale(0.85); }
+    40% { opacity: 1; transform: scale(1.1); }
+}
+
+.nb-ai-bottom-err {
+    width: min(640px, 100%);
+    box-sizing: border-box;
+}
+
+/* Reply-to-selection context chip */
+.nb-ai-reply-chip {
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: min(640px, 100%);
+    align-self: flex-start;
+    margin-left: max(0px, calc(50% - 320px));
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 8px 5px 11px;
+    border-radius: 999px;
+    background: var(--notebook-bg, #ffffff);
+    border: 1px solid var(--nb-paper-edge, rgba(0, 0, 0, 0.14));
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+    font-size: 12px;
+}
+
+body.dark-mode .nb-ai-reply-chip,
+body.amoled-mode .nb-ai-reply-chip,
+body.coffee-dark-mode .nb-ai-reply-chip {
+    background: var(--notebook-bg, #1e1e1e);
+    border-color: var(--notebook-border, rgba(255, 255, 255, 0.14));
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.nb-ai-reply-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--notebook-accent);
+    flex-shrink: 0;
+}
+
+.nb-ai-reply-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--notebook-text-secondary);
+    font-style: normal;
+}
+
+.nb-ai-reply-clear {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.06);
+    color: var(--notebook-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: var(--f-cursor-pointer, pointer);
+    flex-shrink: 0;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+
+body.dark-mode .nb-ai-reply-clear,
+body.amoled-mode .nb-ai-reply-clear,
+body.coffee-dark-mode .nb-ai-reply-clear {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.nb-ai-reply-clear:hover {
+    background: rgba(234, 84, 85, 0.14);
+    color: var(--notebook-error);
+}
+
+/* Pending AI rephrase/edit diff highlight + Approve/Reject bar */
+.notebook-editor mark.nb-ai-diff-added {
+    background: rgba(73, 193, 100, 0.24);
+    color: inherit;
+    padding: 0;
+    border-radius: 0;
+    border-bottom: none;
+}
+
+.nb-ai-diff-bar {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 46;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px 8px 14px;
+    border-radius: 999px;
+    background: var(--notebook-bg, #fff);
+    border: 1px solid var(--notebook-border, rgba(0, 0, 0, 0.14));
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+    font-size: 12.5px;
+    color: var(--notebook-text);
+    white-space: nowrap;
+}
+
+.nb-ai-diff-btn {
+    border: none;
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: var(--f-cursor-pointer, pointer);
+}
+
+.nb-ai-diff-btn.is-reject {
+    background: rgba(234, 84, 85, 0.12);
+    color: var(--notebook-error);
+}
+
+.nb-ai-diff-btn.is-accept {
+    background: var(--notebook-accent);
+    color: #fff;
+}
+
+/* ================================================
+   MOBILE RULED PAPER SCALING
+   ================================================ */
+@media (max-width: 600px) {
+    :root {
+        --nb-margin-x: 24px;
+        --nb-line: 28px;
+        --nb-font: 14px;
+        --nb-rule-y: calc(var(--nb-line) - 5px);
+    }
+    .notebook-editor,
+    .notebook-view {
+        padding: 0 16px var(--nb-line) calc(var(--nb-margin-x) + 12px);
+    }
+}
+
+/* Keep toolbar on 1 row at medium widths (640-1100px) so the menu icon doesn't drop */
+@media (min-width: 769px) and (max-width: 1100px) {
+    .notebook-toolbar {
+        padding: 8px 18px;
+    }
+}
+
+/* ================================================
+   INLINE RENDERED LATEX NODES (.nb-math-node)
+   ================================================ */
+.notebook-editor .nb-math-node,
+.notebook-view .nb-math-node,
+.shared-nb-body .nb-math-node {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 5px;
+    border-radius: 6px;
+    vertical-align: middle;
+    cursor: var(--f-cursor-pointer, pointer);
+    transition: background 0.14s ease;
+}
+
+.notebook-editor .nb-math-node:hover {
+    background: var(--notebook-accent-light);
+}
+
+.notebook-editor .nb-math-node.is-block,
+.notebook-view .nb-math-node.is-block,
+.shared-nb-body .nb-math-node.is-block {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    padding: 6px 0;
+    margin: 4px 0;
+}
+
+/* ================================================
+   NOTEBOOK CHECKLISTS (paper-matched custom checkbox)
+   ================================================ */
+.notebook-editor .checkbox-item,
+.notebook-view .checkbox-item,
+.shared-nb-body .checkbox-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    min-height: var(--nb-line, 32px);
+    line-height: var(--nb-line, 32px);
+}
+
+.notebook-editor .checkbox-item input[type="checkbox"],
+.notebook-view .checkbox-item input[type="checkbox"],
+.shared-nb-body .checkbox-item input[type="checkbox"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 17px;
+    height: 17px;
+    margin: 0;
+    flex-shrink: 0;
+    border-radius: 5px;
+    border: 1.5px solid var(--nb-ink-soft, #6b6357);
+    background: transparent;
+    display: inline-grid;
+    place-content: center;
+    cursor: var(--f-cursor-pointer, pointer);
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.notebook-editor .checkbox-item input[type="checkbox"]::before,
+.notebook-view .checkbox-item input[type="checkbox"]::before,
+.shared-nb-body .checkbox-item input[type="checkbox"]::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    transform: scale(0);
+    transition: transform 0.12s ease;
+    background: #fff;
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+}
+
+.notebook-editor .checkbox-item input[type="checkbox"]:checked,
+.notebook-view .checkbox-item input[type="checkbox"]:checked,
+.shared-nb-body .checkbox-item input[type="checkbox"]:checked {
+    background: var(--notebook-accent);
+    border-color: var(--notebook-accent);
+}
+
+.notebook-editor .checkbox-item input[type="checkbox"]:checked::before,
+.notebook-view .checkbox-item input[type="checkbox"]:checked::before,
+.shared-nb-body .checkbox-item input[type="checkbox"]:checked::before {
+    transform: scale(1);
+}
+
+.notebook-editor .checkbox-item:has(input[type="checkbox"]:checked) span,
+.notebook-view .checkbox-item:has(input[type="checkbox"]:checked) span,
+.shared-nb-body .checkbox-item:has(input[type="checkbox"]:checked) span {
+    text-decoration: line-through;
+    opacity: 0.58;
+}
+
+/* ================================================
+   SELECTION CONTEXT MENU (Ask AI / Formula)
+   ================================================ */
+.nb-sel-menu {
+    position: absolute;
+    z-index: 65;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--notebook-bg, #fff);
+    border: 1px solid var(--notebook-border, rgba(0, 0, 0, 0.14));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.15);
+    animation: aiOverlayIn 0.12s ease-out;
+}
+
+.nb-sel-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    border-radius: 999px;
+    padding: 5px 10px;
+    background: transparent;
+    color: var(--notebook-text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: var(--f-cursor-pointer, pointer);
+    white-space: nowrap;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+
+.nb-sel-btn:hover {
+    background: rgba(0, 0, 0, 0.06);
+}
+
+body.dark-mode .nb-sel-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.nb-sel-btn.is-ai {
+    color: var(--notebook-accent);
+    font-weight: 600;
+}
+
+/* ================================================
+   MINIMALIST SELECTION TOOLBAR + SUB-POPOVERS
+   ================================================ */
+.nb-size-trigger {
+    width: 28px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.nb-size-menu {
+    min-width: 150px;
+}
+
+.nb-sel-menu-wrap {
+    position: absolute;
+    z-index: 65;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: calc(100% - 16px);
+}
+
+.nb-sel-menu {
+    position: static;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-radius: 999px;
+    background: var(--notebook-bg, #fff);
+    border: 1px solid var(--notebook-border, rgba(0, 0, 0, 0.14));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+.nb-sel-menu::-webkit-scrollbar {
+    display: none;
+}
+
+.nb-sel-icon-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--notebook-text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: var(--f-cursor-pointer, pointer);
+    flex-shrink: 0;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+
+.nb-sel-icon-btn:hover {
+    background: rgba(0, 0, 0, 0.06);
+    color: var(--notebook-text);
+}
+
+body.dark-mode .nb-sel-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.nb-sel-icon-btn.active {
+    background: var(--notebook-accent-light);
+    color: var(--notebook-accent);
+}
+
+.nb-sel-icon-btn.is-ai {
+    color: var(--notebook-accent);
+}
+
+.nb-sel-sz span {
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.nb-sel-sep {
+    width: 1px;
+    height: 14px;
+    background: var(--notebook-border);
+    margin: 0 2px;
+    flex-shrink: 0;
+}
+
+.nb-sel-sub {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 5px 8px;
+    max-width: 100%;
+    border-radius: 12px;
+    background: var(--notebook-bg, #fff);
+    border: 1px solid var(--notebook-border, rgba(0, 0, 0, 0.14));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.14);
+}
+
+.nb-sel-sub-pill {
+    border: none;
+    border-radius: 6px;
+    padding: 4px 8px;
+    background: transparent;
+    color: var(--notebook-text);
+    font-size: 12px;
+    cursor: var(--f-cursor-pointer, pointer);
+}
+
+.nb-sel-sub-pill:hover,
+.nb-sel-sub-pill.active {
+    background: var(--notebook-accent-light);
+    color: var(--notebook-accent);
+}
+
+@media (max-width: 640px) {
+    .nb-sel-menu-wrap {
+        left: 8px !important;
+        right: 8px;
+        max-width: calc(100% - 16px);
+    }
+    .nb-sel-icon-btn {
+        width: 26px;
+        height: 26px;
+    }
 }

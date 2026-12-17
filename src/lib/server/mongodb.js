@@ -97,7 +97,21 @@ export async function getMongoDb() {
 				waitQueueTimeoutMS: 4000,
 				family: 4
 			});
-			await client.connect();
+			try {
+				await client.connect();
+			} catch (connErr) {
+				if (/querySrv|ECONNREFUSED/i.test(String(connErr?.message || connErr?.code || ''))) {
+					try {
+						const dns = await import('node:dns');
+						dns.setServers(['1.1.1.1', '8.8.8.8', '1.0.0.1']);
+						await client.connect();
+					} catch {
+						throw connErr;
+					}
+				} else {
+					throw connErr;
+				}
+			}
 			const db = client.db('materio');
 			// Publish, replacing any older client (an orphaned earlier attempt
 			// may have published while we connected — close it, don't leak).

@@ -4,12 +4,15 @@
 	import { HugeiconsIcon } from "@hugeicons/svelte";
 	import {
 		ArrowUpRight01Icon,
+		Cancel01Icon,
 		Copy01Icon,
+		Menu09Icon,
 		Tick02Icon
 	} from "@hugeicons/core-free-icons";
 
 	let copiedBridge = $state(false);
 	let copiedNcert = $state(false);
+	let mobileMenuOpen = $state(false);
 
 	const BRIDGE_URL = "https://mcp.getmaterio.app/mcp";
 	const NCERT_URL = "https://ncert.getmaterio.app/mcp";
@@ -180,8 +183,58 @@
 				<button type="button" onclick={handleLogin} class="conn-nav-btn">Log in</button>
 				<button type="button" onclick={handleSignup} class="btn-dark-hero conn-cta">Get Started</button>
 			</nav>
+			<div class="conn-mobile-actions">
+				<button
+					type="button"
+					class="conn-menu-btn"
+					onclick={() => (mobileMenuOpen = true)}
+					aria-label="Open menu"
+				>
+					<HugeiconsIcon icon={Menu09Icon} size={22} />
+				</button>
+			</div>
 		</div>
 	</header>
+
+	{#if mobileMenuOpen}
+		<div class="conn-mobile-overlay">
+			<div class="conn-mobile-overlay-head">
+				<a href="/" class="conn-wordmark" onclick={() => (mobileMenuOpen = false)}>
+					<img src="/assets/img/nba7z57r.webp" alt="materio" />
+				</a>
+				<button
+					type="button"
+					class="conn-menu-btn"
+					onclick={() => (mobileMenuOpen = false)}
+					aria-label="Close menu"
+				>
+					<HugeiconsIcon icon={Cancel01Icon} size={22} />
+				</button>
+			</div>
+			<nav class="conn-mobile-overlay-links">
+				<a href="/" onclick={() => (mobileMenuOpen = false)}>Home</a>
+				<a href="/store" onclick={() => (mobileMenuOpen = false)}>Store</a>
+				<button
+					type="button"
+					onclick={() => {
+						mobileMenuOpen = false;
+						handleLogin();
+					}}
+				>
+					Log in
+				</button>
+				<button
+					type="button"
+					onclick={() => {
+						mobileMenuOpen = false;
+						handleSignup();
+					}}
+				>
+					Get Started
+				</button>
+			</nav>
+		</div>
+	{/if}
 
 	<main class="conn-main">
 		<div class="conn-intro">
@@ -399,9 +452,14 @@
 		}
 	}
 	.conn-nav {
-		display: flex;
+		display: none;
 		align-items: center;
 		gap: 1.25rem;
+	}
+	@media (min-width: 640px) {
+		.conn-nav {
+			display: flex;
+		}
 	}
 	.conn-nav-link,
 	.conn-nav-btn {
@@ -412,6 +470,7 @@
 		border: 0;
 		text-decoration: none;
 		cursor: pointer;
+		white-space: nowrap;
 	}
 	.conn-nav-link:hover,
 	.conn-nav-btn:hover {
@@ -423,6 +482,68 @@
 		font-size: 0.85rem;
 		font-weight: 600;
 		color: #ffffff;
+		cursor: pointer;
+		white-space: nowrap;
+	}
+	.conn-mobile-actions {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+	}
+	@media (min-width: 640px) {
+		.conn-mobile-actions {
+			display: none;
+		}
+	}
+	.conn-menu-btn {
+		border: 0;
+		background: transparent;
+		padding: 0.35rem;
+		color: #44403c;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transition: opacity 0.15s ease, color 0.15s ease;
+	}
+	.conn-menu-btn:hover {
+		color: #121212;
+		opacity: 0.75;
+	}
+
+	/* Landing-style Fullscreen Mobile Menu Overlay */
+	.conn-mobile-overlay {
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		background: rgba(252, 252, 249, 0.98);
+		backdrop-filter: blur(18px);
+		-webkit-backdrop-filter: blur(18px);
+		display: flex;
+		flex-direction: column;
+	}
+	.conn-mobile-overlay-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 1.15rem 1.25rem;
+	}
+	.conn-mobile-overlay-links {
+		display: flex;
+		flex-direction: column;
+		margin-top: 0.5rem;
+	}
+	.conn-mobile-overlay-links a,
+	.conn-mobile-overlay-links button {
+		padding: 1.15rem 1.5rem;
+		border: 0;
+		border-top: 1px solid rgba(231, 227, 216, 0.7);
+		background: transparent;
+		text-align: left;
+		font-family: "Quadrant", "Quadrant Notepad", Georgia, serif;
+		font-size: 1.6rem;
+		color: #ff5400;
+		text-decoration: none;
 		cursor: pointer;
 	}
 

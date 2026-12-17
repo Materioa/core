@@ -10,6 +10,7 @@
     // the whole panel died — the URL changed to /notebooks but the tab never
 // rendered.
 import { NOTEBOOK_COVERS, DEFAULT_COVER, coverStyle, getRibbon } from '$lib/utils/notebookCover.js';
+import { getNotebookAuthToken, getNotebookUserKey, readScopedNotebooks, writeScopedNotebooks } from '$lib/utils/notebookStorage.js';
 
     let notebooks = [];
     let filter = 'all';
@@ -29,13 +30,26 @@ import { NOTEBOOK_COVERS, DEFAULT_COVER, coverStyle, getRibbon } from '$lib/util
         if (coverPickerFor) renamingFor = null;
     }
 
+    function syncMetaToCloud(note) {
+        const token = getAuthToken();
+        if (!token || !note?.id) return;
+        fetch('/api/v2/features?action=notebooks', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ subAction: 'sync', notebook: note })
+        }).catch(() => {});
+    }
+
     function pickCover(id, coverId) {
         const list = notebooks.map(n => (n.id === id ? { ...n, cover: coverId, updatedAt: new Date().toISOString() } : n));
         notebooks = list;
-        try {
-            localStorage.setItem('materio_notebooks', JSON.stringify(list));
-        } catch {}
-        window.dispatchEvent(new CustomEvent('notebook:update', { detail: { action: 'cover', notebook: list.find(n => n.id === id) } }));
+        writeScopedNotebooks(list);
+        const updated = list.find(n => n.id === id);
+        syncMetaToCloud(updated);
+        window.dispatchEvent(new CustomEvent('notebook:update', { detail: { action: 'cover', notebook: updated } }));
         sfx('toggle', { emphasis: 'subtle' });
     }
 
@@ -51,10 +65,10 @@ import { NOTEBOOK_COVERS, DEFAULT_COVER, coverStyle, getRibbon } from '$lib/util
         if (next === (note.title || 'Untitled Note')) return;
         const list = notebooks.map(n => (n.id === note.id ? { ...n, title: next, updatedAt: new Date().toISOString() } : n));
         notebooks = list;
-        try {
-            localStorage.setItem('materio_notebooks', JSON.stringify(list));
-        } catch {}
-        window.dispatchEvent(new CustomEvent('notebook:update', { detail: { action: 'rename', notebook: list.find(n => n.id === note.id) } }));
+        writeScopedNotebooks(list);
+        const updated = list.find(n => n.id === note.id);
+        syncMetaToCloud(updated);
+        window.dispatchEvent(new CustomEvent('notebook:update', { detail: { action: 'rename', notebook: updated } }));
         sfx('success', { emphasis: 'subtle' });
     }
 
@@ -95,15 +109,7 @@ import { NOTEBOOK_COVERS, DEFAULT_COVER, coverStyle, getRibbon } from '$lib/util
     }
 
     function getAuthToken() {
-        if (typeof localStorage !== 'undefined') {
-            const t = localStorage.getItem('token') || localStorage.getItem('materio_auth_token');
-            if (t) return t;
-        }
-        if (typeof document !== 'undefined') {
-            const match = document.cookie.match(/(?:^|;\s*)(?:materio_auth_token|token)=([^;]+)/);
-            if (match) return decodeURIComponent(match[1]);
-        }
-        return null;
+        return getNotebookAuthToken();
     }
 
     function checkLoginStatus() {
@@ -111,18 +117,7 @@ import { NOTEBOOK_COVERS, DEFAULT_COVER, coverStyle, getRibbon } from '$lib/util
     }
 
     function loadLocalNotebooks() {
-        if (typeof localStorage !== 'undefined') {
-            try {
-                const saved = localStorage.getItem('materio_notebooks');
-                if (saved) {
-                    notebooks = JSON.parse(saved);
-                } else {
-                    notebooks = [];
-                }
-            } catch (e) {
-                console.error('Error parsing local notebooks:', e);
-            }
-        }
+        notebooks = readScopedNotebooks();
         loading = false;
     }
 
@@ -187,11 +182,7 @@ import { NOTEBOOK_COVERS, DEFAULT_COVER, coverStyle, getRibbon } from '$lib/util
             (a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)
         );
 
-        if (typeof localStorage !== 'undefined') {
-            try {
-                localStorage.setItem('materio_notebooks', JSON.stringify(notebooks));
-            } catch (e) {}
-        }
+        writeScopedNotebooks(notebooks);
     }
 
     function loadNotebooks() {
@@ -204,13 +195,11 @@ import { NOTEBOOK_COVERS, DEFAULT_COVER, coverStyle, getRibbon } from '$lib/util
 
     function handleNotebookUpdate(e) {
         loadLocalNotebooks();
-        if (isLoggedIn && e?.detail?.action !== 'delete') {
-            fetchCloudNotebooks();
-        }
+        loadLocalNotebooks();
     }
 
     function handleStorageChange(e) {
-        if (e.key === 'materio_notebooks') {
+        if (e.key === getNotebookUserKey()) {
             loadLocalNotebooks();
         }
     }
@@ -332,11 +321,7 @@ import { NOTEBOOK_COVERS, DEFAULT_COVER, coverStyle, getRibbon } from '$lib/util
         if (!confirmed) return;
 
         notebooks = notebooks.filter(n => n.id !== id);
-        if (typeof localStorage !== 'undefined') {
-            try {
-                localStorage.setItem('materio_notebooks', JSON.stringify(notebooks));
-            } catch (e) {}
-        }
+        writeScopedNotebooks(notebooks);
 
         if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('notebook:update', { detail: { id, action: 'delete' } }));

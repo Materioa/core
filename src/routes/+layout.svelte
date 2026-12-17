@@ -8,7 +8,28 @@
   import AiChatModal from '$lib/components/AiChatModal.svelte';
   import DynamicFormsModal from '$lib/components/DynamicFormsModal.svelte';
   import AutoShowPopups from '$lib/components/AutoShowPopups.svelte';
-  import NotebookEditor from '$lib/components/NotebookEditor.svelte';
+  let NotebookEditorComp = null;
+  let notebookEditorLoading = null;
+
+  async function ensureNotebookEditor() {
+    if (NotebookEditorComp) return NotebookEditorComp;
+    if (!notebookEditorLoading) {
+      notebookEditorLoading = import('$lib/components/NotebookEditor.svelte')
+        .then((m) => {
+          NotebookEditorComp = m.default;
+          return NotebookEditorComp;
+        })
+        .catch((err) => {
+          notebookEditorLoading = null;
+          throw err;
+        });
+    }
+    return notebookEditorLoading;
+  }
+
+  $: if (browser && ($activeModalStore === 'notebook' || $activeTab === 'notebooks')) {
+    ensureNotebookEditor();
+  }
   import AdvancedSettingsDrawer from '$lib/components/AdvancedSettingsDrawer.svelte';
   import NotificationsDrawer from '$lib/components/NotificationsDrawer.svelte';
   import KeyboardShortcuts from '$lib/components/KeyboardShortcuts.svelte';
@@ -135,7 +156,6 @@
     || $page.url.pathname.startsWith('/auth');
 
   const modalToHash = {
-    'notebook': '#notebook',
     'shortcuts': '#shortcuts',
     'examModal': '#exam',
     'feedback': '#feedback',
@@ -164,6 +184,32 @@
 
   onMount(() => {
     try { installExternalLinkHandler(); } catch {}
+    if (typeof window !== 'undefined') {
+      const waitForGlobal = async (fnName, args) => {
+        await ensureNotebookEditor();
+        for (let i = 0; i < 30; i++) {
+          if (typeof window[fnName] === 'function' && !window[fnName].__isLazyStub) {
+            return window[fnName](...args);
+          }
+          await new Promise((r) => setTimeout(r, 15));
+        }
+      };
+      if (!window.openNotebook) {
+        const stub = (...args) => waitForGlobal('openNotebook', args);
+        stub.__isLazyStub = true;
+        window.openNotebook = stub;
+      }
+      if (!window.createNewNotebook) {
+        const stub = (...args) => waitForGlobal('createNewNotebook', args);
+        stub.__isLazyStub = true;
+        window.createNewNotebook = stub;
+      }
+      if (!window.__materioNotebookCreate) {
+        const stub = (...args) => waitForGlobal('__materioNotebookCreate', args);
+        stub.__isLazyStub = true;
+        window.__materioNotebookCreate = stub;
+      }
+    }
     // The app shell uses several 40px backdrop-filter layers over a fixed
     // wallpaper. Keeping those compositor surfaces alive while the page is
     // untouched is disproportionately expensive on integrated GPUs. Suspend
@@ -528,7 +574,9 @@
 {#if !hideGlobalHeader && !bareContent}
 <AutoShowPopups />
 {/if}
-<NotebookEditor />
+{#if NotebookEditorComp}
+  <svelte:component this={NotebookEditorComp} />
+{/if}
 <AdvancedSettingsDrawer />
 <NotificationsDrawer />
 <KeyboardShortcuts />

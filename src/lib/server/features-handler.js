@@ -313,7 +313,7 @@ async function fetchJsonNotifications() {
 // then fell back. Bound it far tighter so the CDN answer wins quickly and the
 // 60s edge cache around this handler can actually do its job. A timeout here
 // degrades to real notifications, not to an empty list.
-const NOTIFICATIONS_MONGO_MS = 1200;
+const NOTIFICATIONS_MONGO_MS = 2500;
 
 async function getMergedNotifications(options = {}) {
   const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -1414,28 +1414,21 @@ async function handleNotebooks(request, url) {
     const decoded = verifyToken(token);
     if (decoded?.id || decoded?.sub) {
       userId = String(decoded.id || decoded.sub);
-    } else {
-      // Fallback: decode JWT payload if signature verification failed (e.g. Supabase session token)
+    } else if (supabase) {
+      // Only trust Supabase session tokens verified by Supabase Auth — never
+      // decode unverified JWT payloads or accept client-supplied userId params.
       try {
-        const parts = token.split('.');
-        if (parts.length === 3) {
-          const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
-          if (payload?.id || payload?.sub) {
-            userId = String(payload.id || payload.sub);
-          }
+        const { data: userData } = await supabase.auth.getUser(token);
+        if (userData?.user?.id) {
+          userId = String(userData.user.id);
         }
       } catch {}
     }
   }
 
-  if (userId === 'anonymous') {
-    const fallbackUserId = url.searchParams.get('userId') || body.userId;
-    if (fallbackUserId) userId = String(fallbackUserId);
-  }
-
-  // Fast path: anonymous visitors have no cloud notebooks. Do not touch Mongo,
-  // do not check out connection pool sockets, and do not risk timing out.
-  if ((method === 'GET' || !subAction || subAction === 'list' || subAction === 'notebooks') && (!userId || userId === 'anonymous')) {
+  // Fast path: anonymous visitors have no cloud notebooks, EXCEPT when fetching
+  // a shared notebook URL (`subAction === 'shared'`), which may be public.
+  if (subAction !== 'shared' && (method === 'GET' || !subAction || subAction === 'list' || subAction === 'notebooks') && (!userId || userId === 'anonymous')) {
     const singleId = url.searchParams.get('id') || url.searchParams.get('noteId') || body?.id || body?.noteId;
     if (subAction === 'get' || subAction === 'read' || (singleId && subAction !== 'list' && subAction !== 'notebooks')) {
       return json({ error: 'Authentication required' }, { status: 401 });
@@ -1446,6 +1439,74 @@ async function handleNotebooks(request, url) {
   try {
     const db = await getMongoDb();
     const collection = db.collection('notebooks');
+
+    // Public / private shared notebook lookup (by id or shareId)
+    if (subAction === 'shared') {
+      const shareKey = url.searchParams.get('id') || url.searchParams.get('noteId') || body.id || body.noteId;
+      if (!shareKey) {
+        return json({ error: 'Notebook ID is required' }, { status: 400 });
+      }
+      const note = await withMongoTimeout(
+        collection.findOne(
+          { $or: [{ shareId: shareKey }, { id: shareKey }] },
+          { projection: { _id: 0 } }
+        ),
+        5000,
+        'notebook shared get'
+      );
+      if (!note) {
+        return json({ error: 'Notebook not found' }, { status: 404 });
+      }
+      const visibility = note.visibility === 'public' ? 'public' : 'private';
+      const ownerId = String(note.userId || note.user_id || '');
+      const isOwner = Boolean(userId && userId !== 'anonymous' && ownerId && userId === ownerId);
+
+      if (visibility === 'private') {
+        if (!userId || userId === 'anonymous') {
+          return json({ error: 'Sign in required to view this private notebook', requiresAuth: true }, { status: 401 });
+        }
+        if (!isOwner) {
+          return json({ error: 'This notebook is private' }, { status: 403 });
+        }
+      }
+
+      return json({
+        success: true,
+        isOwner,
+        notebook: {
+          id: note.id,
+          title: note.title || 'Untitled Note',
+          content: note.content || '',
+          cover: note.cover,
+          font: note.font || 'default',
+          drawingObjects: Array.isArray(note.drawingObjects) ? note.drawingObjects : [],
+          linkedPdf: note.linkedPdf || null,
+          visibility,
+          createdAt: note.createdAt,
+          updatedAt: note.updatedAt
+        }
+      });
+    }
+
+    // Toggle notebook visibility (public / private)
+    if (method === 'POST' && subAction === 'setVisibility') {
+      if (!userId || userId === 'anonymous') {
+        return json({ error: 'Authentication required' }, { status: 401 });
+      }
+      const id = body.id || url.searchParams.get('id');
+      const visibility = body.visibility === 'public' ? 'public' : 'private';
+      if (!id) return json({ error: 'Note ID is required' }, { status: 400 });
+
+      await withMongoTimeout(
+        collection.updateOne(
+          { id, $or: [{ userId }, { user_id: userId }] },
+          { $set: { visibility, shareId: id, updatedAt: new Date().toISOString() } }
+        ),
+        5000,
+        'notebook visibility update'
+      );
+      return json({ success: true, visibility, shareUrl: `/notebooks/${encodeURIComponent(id)}` });
+    }
 
     if (method === 'POST' && (subAction === 'sync' || body.notebook)) {
       if (!userId || userId === 'anonymous') {
@@ -1540,6 +1601,8 @@ async function handleNotebooks(request, url) {
                 delta: 0,
                 ops: 0,
                 elements: 0,
+                drawingObjects: 0,
+                drawing: 0,
                 body: 0,
                 rawText: 0,
                 _id: 0

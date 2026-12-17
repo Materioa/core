@@ -255,9 +255,10 @@ async function viaGemini({ system, messages, model }) {
 }
 
 const NVIDIA_DEFAULT_MODELS = [
-	'meta/llama-3.2-11b-vision-instruct',
-	'nvidia/nemotron-3-super-120b-a12b',
-	'openai/gpt-oss-20b'
+	'thinkingmachines/inkling-2-mini',
+	'thinkingmachines/inkling-2-small',
+	'qwen/qwen4-35b-a3b',
+	'nvidia/nemotron-3.5-lightning-30b-a3b'
 ];
 
 async function viaNvidia({ system, messages, model }) {
