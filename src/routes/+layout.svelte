@@ -153,7 +153,8 @@
     || ['/privacy', '/cookies', '/terms', '/changelog'].includes($page.url.pathname)
     || $page.url.pathname === '/docs'
     || $page.url.pathname.startsWith('/docs/')
-    || $page.url.pathname.startsWith('/auth');
+    || $page.url.pathname.startsWith('/auth')
+    || $page.url.pathname.startsWith('/notebooks/shared/');
 
   const modalToHash = {
     'shortcuts': '#shortcuts',
@@ -587,7 +588,9 @@
 <DownloadsManager />
 <MaterioModal />
 <SearchResultsModal />
+{#if !bareContent}
 <WallpaperEngine />
+{/if}
 <InterviewerModal />
 {#if !hideGlobalHeader && !bareContent}
 <OpenInAppBanner />

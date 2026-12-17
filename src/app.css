@@ -142,10 +142,10 @@
   --font-heading: 'Quadrant', 'Quadrant Notepad', serif;
   --font-quadrant: 'Quadrant', 'Quadrant Notepad', serif;
   --font-serif: 'Quadrant', 'Quadrant Notepad', serif;
-  --font-primary: 'OpenRunde', 'Open Runde', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-sans: 'OpenRunde', 'Open Runde', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-body: 'OpenRunde', 'Open Runde', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-secondary: 'OpenRunde', 'Open Runde', sans-serif;
+  --font-primary: 'Allo', 'Allo Friendly', 'OpenRunde', 'Open Runde', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: 'Allo', 'Allo Friendly', 'OpenRunde', 'Open Runde', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-body: 'Allo', 'Allo Friendly', 'OpenRunde', 'Open Runde', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-secondary: 'Allo', 'Allo Friendly', 'OpenRunde', 'Open Runde', sans-serif;
   --font-openrunde: 'OpenRunde', 'Open Runde', sans-serif;
   --font-mono: 'Berkeley Mono', 'Cascadia Mono', 'Consolas', 'Monaco', 'Courier New', monospace;
   --font-code: Consolas, Monaco, 'Berkeley Mono', 'Cascadia Mono', monospace;

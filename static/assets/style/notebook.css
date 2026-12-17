@@ -4099,17 +4099,164 @@ body.dark-mode .nb-ai-icon-btn:hover {
     pointer-events: none;
 }
 
+.nb-ai-unified-box,
 .nb-ai-bottom-bar,
 .nb-ai-slash-menu,
 .nb-ai-reply-chip,
+.nb-ai-talk-card,
 .nb-ai-thinking-pill,
 .nb-ai-bottom-err {
     pointer-events: auto;
 }
 
-.nb-ai-bottom-bar {
+.nb-ai-unified-box {
+    position: relative;
     box-sizing: border-box;
     width: min(640px, 100%);
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+}
+
+@keyframes nbAiTalkBounceUp {
+    0% {
+        opacity: 0;
+        transform: translateY(16px) scaleY(0.88);
+    }
+    65% {
+        opacity: 1;
+        transform: translateY(-2px) scaleY(1.015);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scaleY(1);
+    }
+}
+
+.nb-ai-talk-card {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 14px 16px 58px;
+    margin-bottom: -48px;
+    border-radius: 22px 22px 24px 24px;
+    background: var(--notebook-bg, #ffffff);
+    border: 1px solid var(--nb-paper-edge, rgba(0, 0, 0, 0.14));
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+    color: var(--notebook-text, #1a1a1a);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transform-origin: bottom center;
+    animation: nbAiTalkBounceUp 0.34s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+body.dark-mode .nb-ai-talk-card,
+body.amoled-mode .nb-ai-talk-card,
+body.coffee-dark-mode .nb-ai-talk-card {
+    background: var(--notebook-bg, #1e1e1e);
+    border-color: var(--notebook-border, rgba(255, 255, 255, 0.12));
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nb-ai-talk-card {
+        animation: none;
+    }
+}
+
+.nb-ai-talk-body {
+    max-height: 220px;
+    overflow-y: auto;
+    font-size: 13.5px;
+    line-height: 1.5;
+}
+
+.nb-ai-talk-body :first-child { margin-top: 0; }
+.nb-ai-talk-body :last-child { margin-bottom: 0; }
+.nb-ai-talk-body ul,
+.nb-ai-talk-body ol {
+    padding-left: 18px;
+    margin: 4px 0;
+}
+
+.nb-ai-talk-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.nb-ai-talk-btn {
+    border: 1px solid var(--notebook-border, rgba(0, 0, 0, 0.14));
+    background: transparent;
+    color: var(--notebook-text-secondary, #666);
+    border-radius: 999px;
+    padding: 4px 11px;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: var(--f-cursor-pointer, pointer);
+}
+
+.nb-ai-talk-btn:hover {
+    color: var(--notebook-text, #1a1a1a);
+    background: rgba(0, 0, 0, 0.05);
+}
+
+.nb-ai-talk-btn.is-insert {
+    border-color: var(--notebook-accent);
+    background: var(--notebook-accent);
+    color: #fff;
+}
+
+.nb-ai-talk-btn.is-insert:hover {
+    opacity: 0.92;
+}
+
+.nb-ai-talk-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 8px 0 10px;
+    margin-left: -6px;
+    margin-right: 2px;
+    border-radius: 999px;
+    border: none;
+    background: var(--notebook-accent-light, rgba(130, 100, 60, 0.12));
+    color: var(--notebook-accent);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: var(--f-cursor-pointer, pointer);
+    flex-shrink: 0;
+    transition: background 0.14s ease, opacity 0.14s ease;
+}
+
+.nb-ai-talk-badge:hover {
+    background: rgba(130, 100, 60, 0.2);
+}
+
+.nb-ai-talk-badge :global(svg) {
+    opacity: 0.7;
+    transition: opacity 0.14s ease;
+}
+
+.nb-ai-talk-badge:hover :global(svg) {
+    opacity: 1;
+}
+
+.nb-ai-bottom-bar {
+    position: relative;
+    z-index: 2;
+    box-sizing: border-box;
+    width: 100%;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -4140,7 +4287,11 @@ body.coffee-dark-mode .nb-ai-bottom-bar {
     color: var(--notebook-text, #1a1a1a);
     font-family: inherit;
     font-size: 13.5px;
+    line-height: 1.4;
     padding: 6px 0;
+    resize: none;
+    overflow: hidden;
+    min-height: 0;
 }
 
 .nb-ai-bottom-input::placeholder {

@@ -203,6 +203,23 @@
 			})();
 		</script>
 
+		<script>
+			(function () {
+				try {
+					var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+					var isLocal = location.protocol === 'tauri:' || location.protocol === 'capacitor:' || location.hostname === 'tauri.localhost' || !!window.Capacitor || !!window.AndroidBridge;
+					var isWeak = !isLocal && conn && (conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g' || conn.effectiveType === '3g' || (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.5));
+					var css = isWeak
+						? "@font-face{font-family:'Allo';src:url('/fonts/Allo-Regular.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;}"
+						: "@font-face{font-family:'Allo';src:url('/fonts/AlloVariable.woff2') format('woff2-variations'),url('/fonts/AlloVariable.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap;}@font-face{font-family:'Allo Friendly';src:url('/fonts/AlloVariableFriendly.woff2') format('woff2-variations'),url('/fonts/AlloVariableFriendly.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap;}";
+					var st = document.createElement('style');
+					st.id = 'allo-font-face';
+					st.textContent = css;
+					document.head.appendChild(st);
+				} catch (e) {}
+			})();
+		</script>
+
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="tap">

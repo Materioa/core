@@ -6,19 +6,96 @@ Return clean, well-structured HTML fragments suitable for direct insertion into 
 Rules:
 - If the current note title is empty or "Untitled Note", start your response with a single first line:
   TITLE: <short 3-6 word title without quotes or punctuation>
-  followed by a blank line and the HTML content.
+- When modifying/editing an existing note (without selected text):
+  - Prefer targeted edits using ACTION: PATCH_PAGE so untouched parts, links, formulas, and formatting stay intact. Format:
+    ACTION: PATCH_PAGE
+    <<<FIND
+    exact HTML or text snippet from the current note
+    ===
+    replacement HTML (empty to delete)
+    >>>
+    You may include multiple <<<FIND ... === ... >>> blocks.
+  - Only use ACTION: REPLACE_PAGE when the user explicitly asks to rewrite, reformat, or restructure the entire page from top to bottom.
+  - If the user asks to add, continue, append, or generate new material alongside the note, output:
+    ACTION: APPEND
+    followed by ONLY the new HTML to insert.
 - Allowed HTML tags ONLY: <p>, <h3>, <ul>, <ol>, <li>, <strong>, <em>, <code>, <pre>, <blockquote>.
 - Do NOT wrap output in markdown code fences (\`\`\`html).
 - Do NOT include <html>, <body>, <script>, <style>, or inline style attributes.
+- Never mention internal directive names (APPEND, PATCH_PAGE, REPLACE_PAGE, TITLE, MEMORY) or raw HTML tag names in your response.
 - Keep output crisp, well-organized, and directly useful—no filler intros like "Sure! Here is..." or closing pleasantries.`;
 
-function extractSuggestedTitle(raw) {
-	const cleaned = stripCodeFences(raw);
-	const match = cleaned.match(/^\s*TITLE:\s*([^\r\n]+)\s*(?:\r?\n|$)/i);
-	if (!match) return { suggestedTitle: null, body: cleaned };
-	const suggestedTitle = match[1].trim().replace(/^["']|["']$/g, '').slice(0, 80);
-	const body = cleaned.slice(match[0].length).trim();
-	return { suggestedTitle: suggestedTitle || null, body };
+const TALK_SYSTEM_PROMPT = `You are a concise, helpful study assistant inside a student's notebook (Materio).
+Answer the user's question directly and briefly (2-5 sentences or a short bullet list) using the note content, selected text, and linked PDF context.
+Rules:
+- Do NOT output TITLE: or ACTION: lines, and NEVER mention internal directive names (APPEND, PATCH_PAGE, REPLACE_PAGE, TITLE, MEMORY) or HTML tag names to the user.
+- If the user states an important goal, preference, exam focus, or key fact worth keeping for the rest of this notebook, you may optionally include ONE line at the end:
+  MEMORY: <concise 1-sentence takeaway>
+- Allowed HTML tags ONLY: <p>, <ul>, <ol>, <li>, <strong>, <em>, <code>, <pre>, <blockquote>.
+- Do NOT wrap output in markdown code fences.
+- Keep the answer short, clear, and conversational—no filler intros or closing pleasantries.`;
+
+function extractAiDirectives(raw) {
+	let body = stripCodeFences(raw);
+	let suggestedTitle = null;
+	let action = null;
+	let memoryItem = null;
+
+	for (let i = 0; i < 4; i++) {
+		const titleMatch = body.match(/^\s*TITLE:\s*([^\r\n]+)\s*(?:\r?\n|$)/i);
+		if (titleMatch) {
+			suggestedTitle = titleMatch[1].trim().replace(/^["']|["']$/g, '').slice(0, 80) || null;
+			body = body.slice(titleMatch[0].length).trim();
+			continue;
+		}
+		const actionMatch = body.match(/^\s*ACTION:\s*(PATCH_PAGE|REPLACE_PAGE|APPEND)\s*(?:\r?\n|$)/i);
+		if (actionMatch) {
+			action = actionMatch[1].toLowerCase();
+			body = body.slice(actionMatch[0].length).trim();
+			continue;
+		}
+		const memMatch = body.match(/^\s*MEMORY:\s*([^\r\n]+)\s*(?:\r?\n|$)/i);
+		if (memMatch) {
+			memoryItem = memMatch[1].trim().slice(0, 220) || null;
+			body = body.slice(memMatch[0].length).trim();
+			continue;
+		}
+		break;
+	}
+
+	const memLineRe = /^\s*MEMORY:\s*([^\r\n]+)\s*$/gim;
+	let memFound;
+	while ((memFound = memLineRe.exec(body)) !== null) {
+		if (!memoryItem && memFound[1]?.trim()) {
+			memoryItem = memFound[1].trim().slice(0, 220);
+		}
+	}
+
+	const patches = [];
+	const patchRe = /<<<FIND\s*\r?\n([\s\S]*?)\r?\n===\s*\r?\n([\s\S]*?)\r?\n>>>/g;
+	let m;
+	while ((m = patchRe.exec(body)) !== null) {
+		const find = m[1];
+		const replaceRaw = m[2].trim();
+		if (find && find.trim()) {
+			patches.push({
+				find,
+				replace: replaceRaw ? markdownToSafeHtml(replaceRaw) : ''
+			});
+		}
+	}
+	if (patches.length > 0 && !action) {
+		action = 'patch_page';
+	}
+
+	// Strip any stray standalone ACTION:, TITLE:, or MEMORY: lines the model placed mid/end-output
+	body = body
+		.replace(/^\s*ACTION:\s*(?:PATCH_PAGE|REPLACE_PAGE|APPEND)\s*$/gim, '')
+		.replace(/^\s*TITLE:\s*[^\r\n]+$/gim, '')
+		.replace(/^\s*MEMORY:\s*[^\r\n]+$/gim, '')
+		.trim();
+
+	return { suggestedTitle, action, memoryItem, patches, body };
 }
 
 const NVIDIA_MODELS = [
@@ -81,6 +158,7 @@ function markdownToSafeHtml(raw) {
 	};
 
 	const inlineFmt = (s) => escapeHtml(s)
+		.replace(/&lt;(\/?(?:strong|em|code|b|i))&gt;/gi, '<$1>')
 		.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
 		.replace(/\*(.+?)\*/g, '<em>$1</em>')
 		.replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -210,9 +288,16 @@ async function callNvidia(messages, modelList = NVIDIA_MODELS) {
 	throw lastErr || new Error('NVIDIA models failed');
 }
 
-async function callGemini(userContent) {
+async function callGemini(messages, systemPrompt = SYSTEM_PROMPT) {
 	const key = env.GEMINI_API_KEY || env.GOOGLE_AI_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_KEY;
 	if (!key) throw new Error('GEMINI_API_KEY is not configured');
+
+	const contents = messages
+		.filter((m) => m.role !== 'system' && m.content)
+		.map((m) => ({
+			role: m.role === 'assistant' ? 'model' : 'user',
+			parts: [{ text: m.content }]
+		}));
 
 	let lastErr;
 	for (const model of GEMINI_MODELS) {
@@ -223,8 +308,8 @@ async function callGemini(userContent) {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({
-						systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-						contents: [{ role: 'user', parts: [{ text: userContent }] }],
+						systemInstruction: { parts: [{ text: systemPrompt }] },
+						contents,
 						generationConfig: { maxOutputTokens: 900, temperature: 0.6 }
 					})
 				},
@@ -272,10 +357,21 @@ export async function POST({ request }) {
 		const body = await request.json();
 		const prompt = String(body?.prompt || '').trim();
 		const mode = String(body?.mode || 'basic').toLowerCase(); // 'basic' | 'nvidia-light' | 'nvidia-vision' | 'auto'
+		const intent = String(body?.intent || 'auto').toLowerCase(); // 'auto' | 'talk' | 'edit_page' | 'append'
 		const noteTitle = String(body?.title || '').trim();
 		const noteContext = String(body?.context || '').trim().slice(0, 8000);
+		const htmlContext = String(body?.htmlContext || '').trim().slice(0, 12000);
 		const selectedText = String(body?.selectedText || '').trim().slice(0, 3000);
 		const linkedPdf = body?.linkedPdf || null;
+		const talkHistory = Array.isArray(body?.talkHistory)
+			? body.talkHistory
+				.filter((t) => t && (t.role === 'user' || t.role === 'assistant') && typeof t.content === 'string' && t.content.trim())
+				.slice(-8)
+				.map((t) => ({ role: t.role, content: t.content.trim().slice(0, 1200) }))
+			: [];
+		const notebookMemory = Array.isArray(body?.notebookMemory)
+			? body.notebookMemory.filter((m) => typeof m === 'string' && m.trim()).slice(-8)
+			: [];
 
 		if (!prompt) {
 			return json({ error: 'Prompt is required.' }, { status: 400 });
@@ -286,25 +382,36 @@ export async function POST({ request }) {
 		if (linkedPdf?.name) {
 			contextParts.push(`Linked PDF: ${linkedPdf.name}${linkedPdf.subject ? ` (${linkedPdf.subject})` : ''}`);
 		}
-		if (noteContext) contextParts.push(`Current note content:\n${noteContext}`);
+		if (notebookMemory.length > 0) {
+			contextParts.push(`Important notebook session notes:\n- ${notebookMemory.join('\n- ')}`);
+		}
+		if (htmlContext && intent !== 'talk') {
+			contextParts.push(`Current note HTML:\n${htmlContext}`);
+		} else if (noteContext) {
+			contextParts.push(`Current note content:\n${noteContext}`);
+		}
 		if (selectedText) {
 			contextParts.push(
-				`USER SELECTED TEXT (act specifically on this excerpt; if rephrasing/rewriting/fixing, return ONLY the replacement text without a TITLE: line or extra commentary):\n"""\n${selectedText}\n"""`
+				`USER SELECTED TEXT (act specifically on this excerpt; if rephrasing/rewriting/fixing, return ONLY the replacement text without a TITLE: or ACTION: line or extra commentary):\n"""\n${selectedText}\n"""`
 			);
+		} else if (intent === 'edit_page' && (noteContext || htmlContext)) {
+			contextParts.push('INSTRUCTION: Edit the note above. Prefer ACTION: PATCH_PAGE with <<<FIND ... === ... >>> blocks for targeted edits, or ACTION: REPLACE_PAGE only if rewriting the entire page.');
 		}
 
 		const userContent = contextParts.length
 			? `${contextParts.join('\n')}\n\nRequest: ${prompt}`
 			: prompt;
 
+		const systemPrompt = intent === 'talk' ? TALK_SYSTEM_PROMPT : SYSTEM_PROMPT;
 		const messages = [
-			{ role: 'system', content: SYSTEM_PROMPT },
+			{ role: 'system', content: systemPrompt },
+			...(intent === 'talk' ? talkHistory : []),
 			{ role: 'user', content: userContent }
 		];
 
 		// Automatic provider cascade — fastest verified hosted models first, self-hosted HF last
 		const attempts = [
-			() => callGemini(userContent),
+			() => callGemini(messages, systemPrompt),
 			() => callNvidia(messages, NVIDIA_MODELS),
 			() => callHuggingFace(messages),
 			() => callOpenRouter(messages)
@@ -332,12 +439,17 @@ export async function POST({ request }) {
 			);
 		}
 
-		const { suggestedTitle, body: cleanBody } = extractSuggestedTitle(result.text);
+		const { suggestedTitle, action, memoryItem, patches, body: cleanBody } = extractAiDirectives(result.text);
+		const finalPatches = intent === 'talk' ? [] : patches;
 
 		return json({
-			html: markdownToSafeHtml(cleanBody),
+			html: finalPatches.length ? '' : markdownToSafeHtml(cleanBody),
+			fallbackHtml: finalPatches.length ? finalPatches.map((p) => p.replace).filter(Boolean).join('\n') : '',
 			text: cleanBody,
 			suggestedTitle,
+			memoryItem,
+			action: intent === 'talk' ? 'talk' : (finalPatches.length ? 'patch_page' : (action || 'append')),
+			patches: finalPatches,
 			provider: result.provider,
 			model: result.model
 		});

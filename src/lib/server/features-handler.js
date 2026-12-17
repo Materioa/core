@@ -1505,7 +1505,7 @@ async function handleNotebooks(request, url) {
         5000,
         'notebook visibility update'
       );
-      return json({ success: true, visibility, shareUrl: `/notebooks/${encodeURIComponent(id)}` });
+      return json({ success: true, visibility, shareUrl: `/notebooks/shared/${encodeURIComponent(id)}` });
     }
 
     if (method === 'POST' && (subAction === 'sync' || body.notebook)) {

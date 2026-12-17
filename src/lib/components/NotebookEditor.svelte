@@ -22,7 +22,9 @@
         TextBoldIcon,
         TextItalicIcon,
         TextUnderlineIcon,
-        TextSmallcapsIcon
+        TextSmallcapsIcon,
+        ArrowTurnBackwardIcon,
+        ArrowTurnForwardIcon
     } from '@hugeicons/core-free-icons';
     import { sfx } from '$lib/sounds/index.js';
     import { NOTEBOOK_COVERS, DEFAULT_COVER, randomCover, getCover, getRibbon, coverStyle } from '$lib/utils/notebookCover.js';
@@ -95,19 +97,25 @@
     let aiSlashIdx = 0;
     let aiSelectedContext = null; // { text, range }
     let pendingAiDiff = null; // { prevContentHtml }
+    let aiTalkMode = false;
+    let aiTalkAnswer = null; // { html, text }
+    let aiTalkHistory = []; // { role, content } - lives only for current /talk session
+    let aiNotebookMemory = []; // string[] - important facts kept for current notebook session
 
     const AI_SLASH_COMMANDS = [
+        { cmd: '/talk', label: 'Talk to note', desc: 'Answer in chat box without editing page', mode: 'talk', prompt: '' },
+        { cmd: '/rewrite', label: 'Rewrite page', desc: 'Rewrite and polish the entire note', intent: 'edit_page', prompt: 'Rewrite and improve the entire note for clarity, flow, and structure while keeping all key information.' },
         { cmd: '/rephrase', label: 'Rephrase', desc: 'Rewrite selected text more clearly', prompt: 'Rephrase the selected text more clearly while preserving its meaning.' },
         { cmd: '/summarize', label: 'Summarize', desc: 'Condense note or linked PDF into key bullets', prompt: 'Summarize the current note and linked PDF into concise bullet points.' },
         { cmd: '/study', label: 'Study guide', desc: 'Structured revision guide with key concepts', prompt: 'Create a clear, structured exam study guide from this topic.' },
         { cmd: '/takeaways', label: 'Key takeaways', desc: 'Top 5 essential points to remember', prompt: 'List the 5 most important key takeaways.' },
         { cmd: '/simplify', label: 'Simplify', desc: 'Explain in plain terms with an example', prompt: 'Explain the concepts in this note in simpler terms with one concrete example.' },
-        { cmd: '/outline', label: 'Outline', desc: 'Organize thoughts into clean headings', prompt: 'Organize this topic into a clean structured outline with headings and subpoints.' },
-        { cmd: '/fix', label: 'Fix writing', desc: 'Polish grammar, clarity, and flow', prompt: 'Rewrite and polish the current note text for clarity, grammar, and flow while keeping the meaning.' },
+        { cmd: '/outline', label: 'Outline', desc: 'Organize thoughts into clean headings', intent: 'edit_page', prompt: 'Organize this note into a clean structured outline with headings and subpoints.' },
+        { cmd: '/fix', label: 'Fix writing', desc: 'Polish grammar, clarity, and flow', intent: 'edit_page', prompt: 'Rewrite and polish the current note text for clarity, grammar, and flow while keeping the meaning.' },
         { cmd: '/quiz', label: 'Practice quiz', desc: '3 quick self-test questions with answers', prompt: 'Generate 3 short practice quiz questions with concise answers based on this note.' }
     ];
 
-    $: aiSlashQuery = aiPrompt.startsWith('/') ? aiPrompt.slice(1).trim().toLowerCase() : null;
+    $: aiSlashQuery = aiPrompt.startsWith('/') && !aiPrompt.slice(1).includes(' ') ? aiPrompt.slice(1).trim().toLowerCase() : null;
     $: filteredSlashCommands = aiSlashQuery === null
         ? []
         : AI_SLASH_COMMANDS.filter((c) => c.cmd.slice(1).includes(aiSlashQuery) || c.label.toLowerCase().includes(aiSlashQuery));
@@ -115,8 +123,17 @@
 
     function runSlashCommand(item) {
         if (!item) return;
+        if (item.mode === 'talk') {
+            aiTalkMode = true;
+            aiPrompt = '';
+            aiError = '';
+            setTimeout(() => document.getElementById('aiPromptInput')?.focus(), 10);
+            return;
+        }
+        aiTalkMode = false;
+        aiTalkAnswer = null;
         aiPrompt = item.prompt;
-        submitAi();
+        submitAi(item.intent || 'auto');
     }
 
     function handleAiKeydown(e) {
@@ -133,7 +150,13 @@
             }
             if (e.key === 'Tab') {
                 e.preventDefault();
-                aiPrompt = filteredSlashCommands[aiSlashIdx]?.prompt || aiPrompt;
+                const picked = filteredSlashCommands[aiSlashIdx];
+                if (picked?.mode === 'talk') {
+                    aiTalkMode = true;
+                    aiPrompt = '';
+                } else if (picked?.prompt) {
+                    aiPrompt = picked.prompt;
+                }
                 return;
             }
             if (e.key === 'Enter') {
@@ -173,9 +196,21 @@
     let shareCopied = false;
     let shareSaving = false;
     let shareError = '';
-    $: shareUrl = typeof window !== 'undefined' && currentNotebookId
-        ? `${window.location.origin}/notebooks/${encodeURIComponent(currentNotebookId)}`
-        : (currentNotebookId ? `/notebooks/${encodeURIComponent(currentNotebookId)}` : '');
+    function getShareBaseUrl() {
+        if (typeof window === 'undefined') return 'https://getmaterio.app';
+        const host = window.location.hostname || '';
+        const proto = window.location.protocol || '';
+        // Desktop (Tauri), Mobile (Capacitor), and local dev shells should share
+        // the canonical public domain rather than localhost / app schemes.
+        if (proto === 'capacitor:' || proto === 'tauri:' || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.localhost')) {
+            return 'https://getmaterio.app';
+        }
+        return window.location.origin;
+    }
+
+    $: shareUrl = currentNotebookId
+        ? `${getShareBaseUrl()}/notebooks/shared/${encodeURIComponent(currentNotebookId)}`
+        : '';
 
     async function openShareModal() {
         closeMenus();
@@ -397,7 +432,7 @@
             id: 'default',
             label: 'Default',
             preview: 'Aa',
-            family: "'OpenRunde', 'Open Runde', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+            family: "'Allo', 'Allo Friendly', 'OpenRunde', 'Open Runde', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
             meta: 'Clean sans'
         },
         {
@@ -733,7 +768,7 @@
                         createdAt = existing.createdAt || null;
                         updatedAt = existing.updatedAt || null;
                         showDelete = true;
-                        isViewMode = false;
+                        isViewMode = true;
                         openEditor();
                         return;
                     }
@@ -791,14 +826,27 @@
             }
         });
 
+        const onSelChange = () => {
+            if (get(activeModalStore) !== 'notebook' || isViewMode || isDrawMode) return;
+            clearTimeout(selectionTimer);
+            selectionTimer = setTimeout(updateSelectionMenu, 70);
+        };
+        if (typeof document !== 'undefined') {
+            document.addEventListener('selectionchange', onSelChange);
+        }
+
         return () => {
             if (typeof window === 'undefined') return;
             if (onNotebookUpdate) window.removeEventListener('notebook:update', onNotebookUpdate);
+            if (typeof document !== 'undefined') {
+                document.removeEventListener('selectionchange', onSelChange);
+            }
         };
     });
 
     onDestroy(() => {
         clearTimeout(saveTimeout);
+        clearTimeout(selectionTimer);
     });
 
     function getAuthToken() {
@@ -903,6 +951,12 @@
         notebooks = readScopedNotebooks();
 
         const existing = notebooks.find(n => n.id === id);
+        if (currentNotebookId !== id) {
+            aiTalkHistory = [];
+            aiNotebookMemory = [];
+            aiTalkAnswer = null;
+            aiTalkMode = false;
+        }
         currentNotebookId = id;
         syncNotebookUrl(id);
 
@@ -918,14 +972,16 @@
             createdAt = existing.createdAt || null;
             updatedAt = existing.updatedAt || null;
             showDelete = true;
-            isViewMode = false;
+            isViewMode = true;
 
             if (existing.content !== undefined && existing.content !== null) {
                 contentHtml = existing.content;
+                resetHistory(contentHtml);
                 saveStatusText = existing.syncedToCloud ? 'Synced to cloud' : 'Saved locally';
                 isLoadingContent = false;
             } else {
                 contentHtml = '';
+                resetHistory('');
                 saveStatusText = 'Loading note...';
                 isLoadingContent = true;
             }
@@ -941,7 +997,7 @@
             createdAt = null;
             updatedAt = null;
             showDelete = false;
-            isViewMode = false;
+            isViewMode = true;
             saveStatusText = 'Loading note...';
             isLoadingContent = true;
         }
@@ -1024,8 +1080,76 @@
             .replace(/\s+/g, ' ');
     }
 
+    let undoStack = [];
+    let redoStack = [];
+    let lastSnapshotHtml = '';
+    let lastSnapshotTime = 0;
+    let isRestoringHistory = false;
+
+    function resetHistory(initialHtml = '') {
+        undoStack = [];
+        redoStack = [];
+        lastSnapshotHtml = initialHtml || '';
+        lastSnapshotTime = Date.now();
+    }
+
+    function pushUndoSnapshot(htmlToSave, force = false) {
+        if (isRestoringHistory) return;
+        const now = Date.now();
+        if (htmlToSave === undefined || htmlToSave === null) return;
+        if (!force && undoStack.length > 0 && now - lastSnapshotTime < 600) {
+            return;
+        }
+        if (undoStack[undoStack.length - 1] !== htmlToSave) {
+            undoStack = [...undoStack.slice(-59), htmlToSave];
+        }
+        lastSnapshotTime = now;
+    }
+
+    function undoEdit() {
+        if (!editorEl || undoStack.length === 0) return;
+        const prev = undoStack[undoStack.length - 1];
+        undoStack = undoStack.slice(0, -1);
+        redoStack = [...redoStack.slice(-59), editorEl.innerHTML];
+        isRestoringHistory = true;
+        editorEl.innerHTML = prev;
+        contentHtml = prev;
+        lastSnapshotHtml = prev;
+        pendingAiDiff = null;
+        updateWordCount();
+        saveStatusText = 'Saving...';
+        debouncedSave();
+        isRestoringHistory = false;
+        sfx('tap', { emphasis: 'subtle' });
+    }
+
+    function redoEdit() {
+        if (!editorEl || redoStack.length === 0) return;
+        const next = redoStack[redoStack.length - 1];
+        redoStack = redoStack.slice(0, -1);
+        undoStack = [...undoStack.slice(-59), editorEl.innerHTML];
+        isRestoringHistory = true;
+        editorEl.innerHTML = next;
+        contentHtml = next;
+        lastSnapshotHtml = next;
+        pendingAiDiff = null;
+        updateWordCount();
+        saveStatusText = 'Saving...';
+        debouncedSave();
+        isRestoringHistory = false;
+        sfx('tap', { emphasis: 'subtle' });
+    }
+
     function handleEditorInput() {
-        if (editorEl) contentHtml = editorEl.innerHTML;
+        if (editorEl) {
+            const current = editorEl.innerHTML;
+            if (!isRestoringHistory && current !== lastSnapshotHtml) {
+                pushUndoSnapshot(lastSnapshotHtml);
+                lastSnapshotHtml = current;
+                redoStack = [];
+            }
+            contentHtml = current;
+        }
         updateWordCount();
         saveStatusText = 'Saving...';
         debouncedSave();
@@ -1246,14 +1370,21 @@
         }
     }
 
+    let selectionTimer = null;
+
     function updateSelectionMenu() {
         if (!editorEl || isViewMode || isDrawMode) {
             selectionMenu = null;
             selectionSubMenu = null;
             return;
         }
+        const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+        if (activeEl && activeEl.closest?.('.nb-sel-menu-wrap')) {
+            return;
+        }
         const sel = window.getSelection();
         if (!sel || !sel.rangeCount || sel.isCollapsed || !editorEl.contains(sel.anchorNode)) {
+            if (selectionSubMenu && activeEl?.closest?.('.nb-sel-menu-wrap')) return;
             selectionMenu = null;
             selectionSubMenu = null;
             return;
@@ -1272,10 +1403,14 @@
             return;
         }
         const pageRect = pageEl.getBoundingClientRect();
+        const isCoarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches;
+        const aboveTop = rect.top - pageRect.top - 48;
+        const belowTop = rect.bottom - pageRect.top + 10;
+        const top = (isCoarse || aboveTop < 8) ? belowTop : aboveTop;
         selectionMenu = {
             text: txt,
             range: range.cloneRange(),
-            top: Math.max(8, rect.top - pageRect.top - 46),
+            top: Math.max(8, top),
             left: Math.max(8, Math.min(rect.left - pageRect.left, Math.max(8, pageRect.width - 310)))
         };
     }
@@ -1487,6 +1622,19 @@
     }
 
     function handleEditorKeydown(e) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+            const k = e.key.toLowerCase();
+            if (k === 'z' && !e.shiftKey && undoStack.length > 0) {
+                e.preventDefault();
+                undoEdit();
+                return;
+            }
+            if ((k === 'y' || (k === 'z' && e.shiftKey)) && redoStack.length > 0) {
+                e.preventDefault();
+                redoEdit();
+                return;
+            }
+        }
         if (e.key !== 'Enter' || !editorEl) return;
         const sel = window.getSelection();
         if (!sel || !sel.rangeCount) return;
@@ -1675,7 +1823,7 @@
 
     function acceptAiDiff() {
         if (!editorEl || !pendingAiDiff) return;
-        const marks = editorEl.querySelectorAll('mark.nb-ai-diff-added, span.nb-ai-diff-pending');
+        const marks = editorEl.querySelectorAll('mark.nb-ai-diff-added, .nb-ai-diff-pending');
         marks.forEach((el) => {
             const parent = el.parentNode;
             while (el.firstChild) parent.insertBefore(el.firstChild, el);
@@ -1699,15 +1847,131 @@
         sfx('tap', { emphasis: 'subtle' });
     }
 
-    async function submitAi() {
-        const prompt = aiPrompt.trim();
+    function focusAppendTarget() {
+        if (!editorEl) return;
+        const r = savedSelectionRange;
+        const hasExplicitMidCursor = Boolean(
+            r &&
+            editorEl.contains(r.startContainer) &&
+            !(r.collapsed && r.startOffset === 0 && (r.startContainer === editorEl || r.startContainer === editorEl.firstChild || r.startContainer === editorEl.firstChild?.firstChild))
+        );
+        if (hasExplicitMidCursor) {
+            restoreSelection();
+            editorEl.focus();
+            return;
+        }
+        editorEl.focus();
+        const range = document.createRange();
+        range.selectNodeContents(editorEl);
+        range.collapse(false);
+        const sel = window.getSelection();
+        if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+    }
+
+    function insertTalkAnswerToPage() {
+        if (!editorEl || !aiTalkAnswer?.html) return;
+        const prevContentHtml = editorEl.innerHTML;
+        pushUndoSnapshot(prevContentHtml, true);
+        focusAppendTarget();
+        document.execCommand('insertHTML', false, aiTalkAnswer.html);
+        lastSnapshotHtml = editorEl.innerHTML;
+        contentHtml = editorEl.innerHTML;
+        redoStack = [];
+        updateWordCount();
+        saveStatusText = 'Saving...';
+        debouncedSave();
+        aiTalkAnswer = null;
+        aiTalkMode = false;
+        showAiOverlay = false;
+        aiPrompt = '';
+        sfx('ready', { emphasis: 'subtle' });
+    }
+
+    function applyPatchesToEditor(patches) {
+        if (!editorEl || !Array.isArray(patches) || patches.length === 0) return 0;
+        let html = editorEl.innerHTML;
+        let applied = 0;
+
+        for (const p of patches) {
+            const find = String(p?.find || '');
+            const replace = String(p?.replace || '');
+            if (!find.trim()) continue;
+
+            const isBlock = /^\s*<(p|h[1-6]|ul|ol|blockquote|pre)\b/i.test(replace);
+            const wrapped = replace
+                ? (isBlock
+                    ? `<div class="nb-ai-diff-pending">${replace}</div>`
+                    : `<span class="nb-ai-diff-pending">${replace}</span>`)
+                : '';
+
+            if (html.includes(find)) {
+                html = html.replace(find, wrapped);
+                applied++;
+                continue;
+            }
+
+            // Fallback: normalized whitespace match against block elements' text
+            const normFind = find.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            if (!normFind) continue;
+            const blocks = editorEl.querySelectorAll('p, h1, h2, h3, li, blockquote, pre');
+            let matchedBlock = false;
+            for (const el of blocks) {
+                const normEl = (el.textContent || '').replace(/\s+/g, ' ').trim();
+                if (!normEl) continue;
+                if (normEl === normFind || normEl.includes(normFind)) {
+                    const origOuter = el.outerHTML;
+                    if (html.includes(origOuter)) {
+                        html = html.replace(origOuter, wrapped || '');
+                        applied++;
+                        matchedBlock = true;
+                        break;
+                    }
+                }
+            }
+            if (matchedBlock) continue;
+        }
+
+        if (applied > 0) {
+            editorEl.innerHTML = html;
+        }
+        return applied;
+    }
+
+    async function submitAi(explicitIntent = 'auto') {
+        let prompt = aiPrompt.trim();
         if (!prompt || !editorEl || aiGenerating) return;
+
+        let isTalk = aiTalkMode;
+        if (/^\/talk(?:\s+|$)/i.test(prompt)) {
+            isTalk = true;
+            aiTalkMode = true;
+            prompt = prompt.replace(/^\/talk\s*/i, '').trim();
+            if (!prompt) {
+                aiPrompt = '';
+                aiError = '';
+                return;
+            }
+        }
+
         aiError = '';
         aiGenerating = true;
         aiAbortController = new AbortController();
 
         const contextText = (editorEl.innerText || stripTags(contentHtml)).slice(0, 8000);
+        const htmlContext = (editorEl.innerHTML || '').slice(0, 12000);
         const selCtx = aiSelectedContext;
+        const looksLikeEdit = Boolean(!selCtx && contextText.trim() && /\b(rewrite|rephrase|polish|fix|proofread|shorten|condense|reformat|reorganize|clean up|improve|better|edit|update|translate|change|replace|remove|delete|expand|simplify)\b/i.test(prompt));
+        if (isTalk && looksLikeEdit) {
+            isTalk = false;
+        }
+        const intent = isTalk
+            ? 'talk'
+            : (explicitIntent && explicitIntent !== 'auto'
+                ? explicitIntent
+                : (looksLikeEdit ? 'edit_page' : 'auto'));
 
         try {
             const res = await fetch('/api/v2/notebooks/ai', {
@@ -1716,10 +1980,14 @@
                 signal: aiAbortController.signal,
                 body: JSON.stringify({
                     prompt,
+                    intent,
                     title,
                     context: contextText,
+                    htmlContext,
                     selectedText: selCtx?.text || '',
-                    linkedPdf: currentLinkedPdf
+                    linkedPdf: currentLinkedPdf,
+                    talkHistory: isTalk ? aiTalkHistory.slice(-8) : [],
+                    notebookMemory: aiNotebookMemory.slice(-8)
                 })
             });
 
@@ -1728,15 +1996,34 @@
                 throw new Error(data?.error || `Request failed (${res.status})`);
             }
 
-            if (data?.html && editorEl) {
+            if ((data?.html || data?.text || (Array.isArray(data?.patches) && data.patches.length > 0)) && editorEl) {
+                if ((isTalk || data.action === 'talk') && !(Array.isArray(data?.patches) && data.patches.length > 0)) {
+                    const talkHtml = (data.html || '').trim() || (data.text ? `<p>${escapeHtmlAttr(data.text)}</p>` : '');
+                    if (!talkHtml) throw new Error('Empty response received from AI.');
+                    const answerText = data.text || stripTags(talkHtml);
+                    aiTalkAnswer = { html: talkHtml, text: answerText };
+                    aiTalkHistory = [
+                        ...aiTalkHistory.slice(-8),
+                        { role: 'user', content: prompt },
+                        { role: 'assistant', content: answerText }
+                    ];
+                    if (data.memoryItem && !aiNotebookMemory.includes(data.memoryItem)) {
+                        aiNotebookMemory = [...aiNotebookMemory.slice(-7), data.memoryItem];
+                    }
+                    aiPrompt = '';
+                    sfx('ready', { emphasis: 'subtle' });
+                    return;
+                }
+
                 const isDefaultTitle = !title || !title.trim() || title.trim().toLowerCase() === 'untitled note';
                 if (data.suggestedTitle && isDefaultTitle && !selCtx) {
                     title = data.suggestedTitle;
                 }
 
+                const prevContentHtml = editorEl.innerHTML;
+
                 if (selCtx && selCtx.range) {
                     // Snapshot for rollback, then replace selection with highlighted diff
-                    const prevContentHtml = editorEl.innerHTML;
                     const plainNew = stripTags(data.html).trim();
                     const diffInner = buildWordDiffHtml(selCtx.text, plainNew);
                     const sel = window.getSelection();
@@ -1746,15 +2033,39 @@
                     }
                     editorEl.focus();
                     document.execCommand('insertHTML', false, `<span class="nb-ai-diff-pending">${diffInner}</span>`);
+                    pushUndoSnapshot(prevContentHtml, true);
                     pendingAiDiff = { prevContentHtml };
                     aiSelectedContext = null;
+                } else if (data.action === 'patch_page' && Array.isArray(data.patches) && data.patches.length > 0) {
+                    const count = applyPatchesToEditor(data.patches);
+                    if (count > 0) {
+                        pushUndoSnapshot(prevContentHtml, true);
+                        pendingAiDiff = { prevContentHtml };
+                    } else if (data.fallbackHtml || data.html) {
+                        pushUndoSnapshot(prevContentHtml, true);
+                        editorEl.innerHTML = `<div class="nb-ai-diff-pending">${data.fallbackHtml || data.html}</div>`;
+                        pendingAiDiff = { prevContentHtml };
+                    } else {
+                        throw new Error('Could not match target section on page to edit.');
+                    }
+                } else if (data.action === 'replace_page' && editorEl.innerHTML.trim()) {
+                    pushUndoSnapshot(prevContentHtml, true);
+                    editorEl.innerHTML = `<div class="nb-ai-diff-pending">${data.html}</div>`;
+                    pendingAiDiff = { prevContentHtml };
                 } else {
-                    restoreSelection();
-                    editorEl.focus();
+                    pushUndoSnapshot(prevContentHtml, true);
+                    focusAppendTarget();
                     document.execCommand('insertHTML', false, data.html);
                 }
-                handleEditorInput();
+                lastSnapshotHtml = editorEl.innerHTML;
+                contentHtml = editorEl.innerHTML;
+                redoStack = [];
+                updateWordCount();
+                saveStatusText = 'Saving...';
+                debouncedSave();
                 showAiOverlay = false;
+                aiTalkMode = false;
+                aiTalkAnswer = null;
                 aiPrompt = '';
                 sfx('ready', { emphasis: 'subtle' });
             } else {
@@ -2027,6 +2338,10 @@ ${katexHead}
     }
 
     function exportAsPdf(styledHtml) {
+        if (typeof window !== 'undefined' && window.AndroidBridge?.printHtml) {
+            window.AndroidBridge.printHtml(styledHtml, title || 'Materio Note');
+            return;
+        }
         // Print via a hidden iframe so no popup blocker interferes and the
         // browser produces a real styled PDF via Save as PDF / Print.
         const iframe = document.createElement('iframe');
@@ -2090,13 +2405,22 @@ ${katexHead}
             ext = 'txt';
         }
 
+        if (typeof window !== 'undefined' && window.AndroidBridge?.exportTextFile) {
+            window.AndroidBridge.exportTextFile(`${safeName}.${ext}`, mime, output);
+            showExportModal = false;
+            sfx('ready', { emphasis: 'subtle' });
+            return;
+        }
+
         const blob = new Blob([output], { type: mime });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
         a.download = `${safeName}.${ext}`;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
         showExportModal = false;
         sfx('ready', { emphasis: 'subtle' });
     }
@@ -2224,6 +2548,11 @@ ${katexHead}
                  rather than a page of paper. -->
             {#if !isViewMode}
             <div class="notebook-toolbar" id="notebookToolbar">
+                <div class="toolbar-group toolbar-history">
+                    <button type="button" class="toolbar-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={undoStack.length === 0} on:click={undoEdit}><HugeiconsIcon icon={ArrowTurnBackwardIcon} size="16" strokeWidth={2} /></button>
+                    <button type="button" class="toolbar-btn" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={redoStack.length === 0} on:click={redoEdit}><HugeiconsIcon icon={ArrowTurnForwardIcon} size="16" strokeWidth={2} /></button>
+                </div>
+                <div class="toolbar-divider"></div>
                 <div class="toolbar-group toolbar-formatting">
                     <button type="button" class="toolbar-btn" data-action="bold" title="Bold" aria-label="Bold" on:click={()=>handleToolbar('bold')}><HugeIcon name="text-bold" /></button>
                     <button type="button" class="toolbar-btn" data-action="italic" title="Italic" aria-label="Italic" on:click={()=>handleToolbar('italic')}><HugeIcon name="text-italic" /></button>
@@ -2461,10 +2790,10 @@ ${katexHead}
                             <span>Loading note content...</span>
                         </div>
                     {/if}
-                    <div class="notebook-editor" id="notebookEditor" contenteditable={!isDrawMode} data-placeholder="Start writing your note..." data-cuelume-type bind:this={editorEl} on:input={handleEditorInput} on:keydown={handleEditorKeydown} on:keyup={updateSelectionMenu} on:mouseup={() => setTimeout(updateSelectionMenu, 10)} on:paste={handleEditorPaste} on:click={handleEditorClick} style="font-family: {activeFontFamily}; font-size: {currentFontSize}; {isLoadingContent && !contentHtml ? 'display: none;' : ''}"></div>
+                    <div class="notebook-editor" id="notebookEditor" contenteditable={!isDrawMode} data-placeholder="Start writing your note..." data-cuelume-type bind:this={editorEl} on:input={handleEditorInput} on:keydown={handleEditorKeydown} on:keyup={updateSelectionMenu} on:mouseup={() => setTimeout(updateSelectionMenu, 10)} on:touchend={() => setTimeout(updateSelectionMenu, 90)} on:paste={handleEditorPaste} on:click={handleEditorClick} style="font-family: {activeFontFamily}; font-size: {currentFontSize}; {isLoadingContent && !contentHtml ? 'display: none;' : ''}"></div>
 
                     {#if selectionMenu && !isDrawMode}
-                        <div class="nb-sel-menu-wrap" style="top: {selectionMenu.top}px; left: {selectionMenu.left}px;" on:mousedown|preventDefault>
+                        <div class="nb-sel-menu-wrap" style="top: {selectionMenu.top}px; left: {selectionMenu.left}px;" on:mousedown|preventDefault on:pointerdown|stopPropagation>
                             <div class="nb-sel-menu" role="toolbar" aria-label="Text formatting">
                                 <button type="button" class="nb-sel-icon-btn is-ai" title="Ask AI" aria-label="Ask AI" on:click={askAiFromSelection}>
                                     <HugeiconsIcon icon={AiMagicIcon} size="15" strokeWidth={2} />
@@ -2600,45 +2929,67 @@ ${katexHead}
                             {/each}
                         </div>
                     {/if}
-                    <div class="nb-ai-bottom-bar">
-                        <input
-                            type="text"
-                            id="aiPromptInput"
-                            class="nb-ai-bottom-input"
-                            placeholder="Ask anything, or type / for commands..."
-                            data-cuelume-type
-                            bind:value={aiPrompt}
-                            disabled={aiGenerating}
-                            on:keydown={handleAiKeydown}
-                            autofocus
-                        />
-                        <button
-                            type="button"
-                            class="nb-ai-close-inline"
-                            id="aiCancelBtn"
-                            title="Close AI"
-                            aria-label="Close AI"
-                            on:click={() => { stopAiGeneration(); showAiOverlay = false; }}
-                        ><HugeIcon name="cancel-01" size="14" /></button>
-                        {#if aiGenerating}
-                            <button
-                                type="button"
-                                class="nb-ai-action-circle is-stop"
-                                title="Stop generating"
-                                aria-label="Stop generating"
-                                on:click={stopAiGeneration}
-                            ><span class="nb-ai-stop-sq"></span></button>
-                        {:else}
-                            <button
-                                type="button"
-                                class="nb-ai-action-circle"
-                                id="aiSubmitBtn"
-                                title="Send"
-                                aria-label="Send"
-                                disabled={!aiPrompt.trim()}
-                                on:click={submitAi}
-                            ><HugeiconsIcon icon={ArrowUp02Icon} size="16" strokeWidth={2} /></button>
+                    <div class="nb-ai-unified-box" class:is-expanded={Boolean(aiTalkAnswer && !aiGenerating)}>
+                        {#if aiTalkAnswer && !aiGenerating}
+                            <div class="nb-ai-talk-card" role="region" aria-label="AI answer">
+                                <div class="nb-ai-talk-body">
+                                    {@html aiTalkAnswer.html}
+                                </div>
+                                <div class="nb-ai-talk-actions">
+                                    <button type="button" class="nb-ai-talk-btn is-insert" on:click={insertTalkAnswerToPage}>Insert to page</button>
+                                    <button type="button" class="nb-ai-talk-btn" on:click={() => { aiTalkAnswer = null; }}>Dismiss</button>
+                                </div>
+                            </div>
                         {/if}
+                        <div class="nb-ai-bottom-bar">
+                            {#if aiTalkMode}
+                                <button type="button" class="nb-ai-talk-badge" title="Exit talk mode" on:click={() => { aiTalkMode = false; aiTalkAnswer = null; aiTalkHistory = []; }}>
+                                    Talk <HugeIcon name="cancel-01" size="10" />
+                                </button>
+                            {/if}
+                            <textarea
+                                rows="1"
+                                id="aiPromptInput"
+                                class="nb-ai-bottom-input"
+                                autocomplete="off"
+                                autocorrect="off"
+                                autocapitalize="off"
+                                spellcheck="false"
+                                placeholder={aiTalkMode ? 'Ask a question about this note...' : 'Ask anything, or type / for commands...'}
+                                data-cuelume-type
+                                bind:value={aiPrompt}
+                                disabled={aiGenerating}
+                                on:keydown={handleAiKeydown}
+                                autofocus
+                            ></textarea>
+                            <button
+                                type="button"
+                                class="nb-ai-close-inline"
+                                id="aiCancelBtn"
+                                title="Close AI"
+                                aria-label="Close AI"
+                                on:click={() => { stopAiGeneration(); showAiOverlay = false; aiTalkMode = false; aiTalkAnswer = null; aiTalkHistory = []; }}
+                            ><HugeIcon name="cancel-01" size="14" /></button>
+                            {#if aiGenerating}
+                                <button
+                                    type="button"
+                                    class="nb-ai-action-circle is-stop"
+                                    title="Stop generating"
+                                    aria-label="Stop generating"
+                                    on:click={stopAiGeneration}
+                                ><span class="nb-ai-stop-sq"></span></button>
+                            {:else}
+                                <button
+                                    type="button"
+                                    class="nb-ai-action-circle"
+                                    id="aiSubmitBtn"
+                                    title="Send"
+                                    aria-label="Send"
+                                    disabled={!aiPrompt.trim()}
+                                    on:click={() => submitAi()}
+                                ><HugeiconsIcon icon={ArrowUp02Icon} size="16" strokeWidth={2} /></button>
+                            {/if}
+                        </div>
                     </div>
                 </div>
             {/if}

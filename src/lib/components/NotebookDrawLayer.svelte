@@ -117,19 +117,23 @@
 
 	function computeAnchorForY(yPos) {
 		if (!svgEl) return null;
+		const svgRect = svgEl.getBoundingClientRect();
+		const svgTop = svgRect.top;
+		const colW = Math.round(svgRect.width) || 800;
 		const children = getLeafBlocks();
-		if (!children.length) return null;
-		const svgTop = svgEl.getBoundingClientRect().top;
+		if (!children.length) return { blockIdx: -1, fromBottom: false, dy: yPos, originY: yPos, linePx: getLineHeightPx(), colW };
 		let bestIdx = 0;
 		let bestDist = Infinity;
-		let bestBlockTop = 0;
+		let bestTop = 0;
+		let bestBottom = 0;
 		for (let i = 0; i < children.length; i++) {
 			const r = children[i].getBoundingClientRect();
 			const top = r.top - svgTop;
 			const bottom = r.bottom - svgTop;
 			if (yPos >= top - 4 && yPos <= bottom + 4) {
 				bestIdx = i;
-				bestBlockTop = top;
+				bestTop = top;
+				bestBottom = bottom;
 				bestDist = 0;
 				break;
 			}
@@ -137,27 +141,31 @@
 			if (dist < bestDist) {
 				bestDist = dist;
 				bestIdx = i;
-				bestBlockTop = top;
+				bestTop = top;
+				bestBottom = bottom;
 			}
 		}
+		const fromBottom = yPos > bestBottom + 2;
+		const refY = fromBottom ? bestBottom : bestTop;
 		const textSnippet = (children[bestIdx]?.textContent || '').trim().slice(0, 48);
 		return {
 			blockIdx: bestIdx,
 			blockText: textSnippet,
-			dy: Math.round((yPos - bestBlockTop) * 10) / 10,
+			fromBottom,
+			dy: Math.round((yPos - refY) * 10) / 10,
 			originY: Math.round(yPos * 10) / 10,
-			linePx: getLineHeightPx()
+			linePx: getLineHeightPx(),
+			colW
 		};
 	}
 
 	function resolveAnchoredBlock(children, anchor) {
-		if (!anchor) return null;
+		if (!anchor || anchor.blockIdx < 0) return null;
 		const atIdx = children[anchor.blockIdx];
 		if (!anchor.blockText) return atIdx || null;
 		if (atIdx && (atIdx.textContent || '').trim().slice(0, 48) === anchor.blockText) {
 			return atIdx;
 		}
-		// If blocks were inserted/deleted above (e.g. AI edit), find the matching block
 		const match = children.find((el) => (el.textContent || '').trim().slice(0, 48) === anchor.blockText);
 		return match || atIdx || null;
 	}
@@ -167,18 +175,30 @@
 			if (Object.keys(shiftMap).length) shiftMap = {};
 			return;
 		}
+		const svgRect = svgEl.getBoundingClientRect();
+		const svgTop = svgRect.top;
+		const curColW = svgRect.width || 800;
 		const children = getLeafBlocks();
-		if (!children.length) return;
-		const svgTop = svgEl.getBoundingClientRect().top;
 		const curLine = getLineHeightPx();
 		const next = {};
 		for (const obj of objects) {
-			if (!obj?.anchor) continue;
-			const block = resolveAnchoredBlock(children, obj.anchor);
-			if (!block) continue;
-			const currentBlockTop = block.getBoundingClientRect().top - svgTop;
-			const scale = curLine / (obj.anchor.linePx || 32);
-			next[obj.id] = Math.round((currentBlockTop + obj.anchor.dy * scale - obj.anchor.originY) * 10) / 10;
+			let shiftY = 0;
+			let scaleX = 1;
+			if (obj?.anchor && children.length) {
+				const block = resolveAnchoredBlock(children, obj.anchor);
+				if (block) {
+					const br = block.getBoundingClientRect();
+					const currentRefY = (obj.anchor.fromBottom ? br.bottom : br.top) - svgTop;
+					const lineScale = curLine / (obj.anchor.linePx || 32);
+					shiftY = Math.round((currentRefY + obj.anchor.dy * lineScale - obj.anchor.originY) * 10) / 10;
+				}
+			}
+			// Fit wide diagrams inside narrower mobile screens without clipping
+			const box = getObjectBBox(obj);
+			if (box && box.x + box.w > curColW - 8) {
+				scaleX = Math.max(0.4, Math.min(1, (curColW - 12) / (box.x + box.w)));
+			}
+			next[obj.id] = { y: shiftY, sx: scaleX };
 		}
 		shiftMap = next;
 	}
@@ -186,8 +206,10 @@
 	function getShiftedBBox(obj, map = shiftMap) {
 		const box = getObjectBBox(obj);
 		if (!box) return null;
-		const shiftY = map?.[obj.id] || 0;
-		return { ...box, y: box.y + shiftY };
+		const entry = map?.[obj.id] || { y: 0, sx: 1 };
+		const shiftY = typeof entry === 'number' ? entry : (entry.y || 0);
+		const sx = typeof entry === 'number' ? 1 : (entry.sx || 1);
+		return { ...box, x: box.x * sx, w: box.w * sx, y: box.y + shiftY };
 	}
 
 	function pushHistory() {
@@ -482,12 +504,15 @@
 	>
 		{#each [...objects, ...(draftObj ? [draftObj] : [])] as obj (obj.id)}
 			{@const isSelected = obj.id === selectedId}
-			{@const shiftY = shiftMap[obj.id] || 0}
+			{@const tr = shiftMap[obj.id]}
+			{@const shiftY = typeof tr === 'number' ? tr : (tr?.y || 0)}
+			{@const sx = typeof tr === 'number' ? 1 : (tr?.sx || 1)}
+			{@const tfm = `${shiftY ? `translate(0, ${shiftY}) ` : ''}${sx !== 1 ? `scale(${sx}, 1)` : ''}`.trim()}
 			<g
 				class="nb-draw-obj"
 				class:is-selectable={active && (activeMode === 'select' || activeTool === 'eraser')}
 				class:is-selected={isSelected}
-				transform={shiftY ? `translate(0, ${shiftY})` : undefined}
+				transform={tfm || undefined}
 				style="opacity: {obj.opacity ?? 1}; mix-blend-mode: {obj.tool === 'highlighter' ? 'multiply' : 'normal'};"
 				on:pointerdown={(e) => onObjectClick(e, obj)}
 			>

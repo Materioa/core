@@ -210,6 +210,76 @@ public class MainActivity extends BridgeActivity {
                 }
                 return "default";
             }
+
+            @JavascriptInterface
+            public void printHtml(String htmlContent, String jobName) {
+                if (htmlContent == null) return;
+                final String safeJob = (jobName != null && !jobName.trim().isEmpty()) ? jobName.trim() : "Materio Note";
+                runOnUiThread(() -> {
+                    try {
+                        WebView printWebView = new WebView(MainActivity.this);
+                        printWebView.getSettings().setJavaScriptEnabled(false);
+                        printWebView.setWebViewClient(new android.webkit.WebViewClient() {
+                            @Override
+                            public void onPageFinished(WebView view, String url) {
+                                try {
+                                    android.print.PrintManager pm = (android.print.PrintManager) getSystemService(Context.PRINT_SERVICE);
+                                    if (pm != null) {
+                                        android.print.PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeJob);
+                                        pm.print(safeJob, adapter, new android.print.PrintAttributes.Builder().build());
+                                    }
+                                } catch (Exception ex) {
+                                    Toast.makeText(MainActivity.this, "Print failed", Toast.LENGTH_SHORT).show();
+                                }
+                            }
+                        });
+                        printWebView.loadDataWithBaseURL("https://getmaterio.app/", htmlContent, "text/html", "UTF-8", null);
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this, "Unable to open print preview", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+
+            @JavascriptInterface
+            public boolean exportTextFile(String fileName, String mimeType, String content) {
+                if (fileName == null || content == null) return false;
+                String safeName = fileName.replaceAll("[^a-zA-Z0-9._-]", "_");
+                String safeMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType.split(";")[0] : "text/plain";
+                byte[] bytes = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        android.content.ContentValues values = new android.content.ContentValues();
+                        values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safeName);
+                        values.put(android.provider.MediaStore.Downloads.MIME_TYPE, safeMime);
+                        values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                        Uri uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                        if (uri != null) {
+                            try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                                if (os != null) {
+                                    os.write(bytes);
+                                    os.flush();
+                                }
+                            }
+                            runOnUiThread(() -> Toast.makeText(MainActivity.this, "Saved to Downloads/" + safeName, Toast.LENGTH_SHORT).show());
+                            return true;
+                        }
+                    } else {
+                        java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                        if (!dir.exists()) dir.mkdirs();
+                        java.io.File out = new java.io.File(dir, safeName);
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                            fos.write(bytes);
+                            fos.flush();
+                        }
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "Saved to Downloads/" + safeName, Toast.LENGTH_SHORT).show());
+                        return true;
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Export failed", Toast.LENGTH_SHORT).show());
+                return false;
+            }
         }, "AndroidBridge");
     }
 
