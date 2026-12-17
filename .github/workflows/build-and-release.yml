@@ -18,6 +18,11 @@ on:
           - both
           - android
           - windows
+      version:
+        description: 'Optional version override (e.g. 2.1.232)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -44,6 +49,9 @@ jobs:
         run: |
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             RAW="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            RAW="${{ inputs.version }}"
+            RAW="${RAW#v}"
           else
             RAW="${{ env.APP_VERSION_FALLBACK }}"
           fi
